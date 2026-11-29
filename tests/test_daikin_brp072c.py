@@ -1,3 +1,4 @@
+import ssl
 from unittest.mock import MagicMock
 
 import pytest
@@ -57,3 +58,46 @@ def test_init_cipher_sslerror(monkeypatch):
     monkeypatch.setattr(ssl.SSLContext, 'set_ciphers', raise_sslerror)
     device = DaikinBRP072C('127.0.0.1', session=mock_session, key='dummy_key')
     assert device._key == 'dummy_key'
+
+
+def _verifying_context():
+    return ssl.create_default_context()
+
+
+def _shared_no_verify_context():
+    """Like Home Assistant's cached client_context_no_verify()."""
+    context = ssl.create_default_context()
+    context.check_hostname = False
+    context.verify_mode = ssl.CERT_NONE
+    return context
+
+
+@pytest.mark.parametrize(
+    "make_context", [_verifying_context, _shared_no_verify_context, lambda: None]
+)
+@pytest.mark.asyncio
+async def test_caller_ssl_context_is_never_weakened(make_context):
+    """The adapter's weak TLS settings stay in a private context."""
+    given = make_context()
+    before = given and (
+        given.verify_mode,
+        given.check_hostname,
+        given.options,
+        [c["name"] for c in given.get_ciphers()],
+    )
+
+    device = DaikinBRP072C("192.168.1.100", session=object(), ssl_context=given)
+
+    if given is not None:
+        after = (
+            given.verify_mode,
+            given.check_hostname,
+            given.options,
+            [c["name"] for c in given.get_ciphers()],
+        )
+        assert after == before
+    assert device.ssl_context is not given
+    assert device.ssl_context.verify_mode == ssl.CERT_NONE
+    assert not device.ssl_context.check_hostname
+    assert device.ssl_context.options & ssl.OP_LEGACY_SERVER_CONNECT
+    assert device.ssl_context.cert_store_stats()["x509_ca"] == 0  # no disk I/O
