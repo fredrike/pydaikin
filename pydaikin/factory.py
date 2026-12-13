@@ -70,7 +70,13 @@ class DaikinFactory:  # pylint: disable=too-few-public-methods
                 if not obj.values.get("mode", invalidate=False):
                     obj.values["mode"] = "off"
                     obj.values["pow"] = "0"
-            except (HTTPNotFound, DaikinException) as err:
+            except (
+                HTTPNotFound,
+                DaikinException,
+                aiohttp.ClientError,
+                TimeoutError,
+                OSError,
+            ) as err:
                 _LOGGER.debug("Not a BRP084 firmware 2.8.0 device: %s", err)
                 obj = None
         # Try BRP069
@@ -86,7 +92,13 @@ class DaikinFactory:  # pylint: disable=too-few-public-methods
                 await obj.update_status(obj.HTTP_RESOURCES[:1])
                 if not obj.values:
                     raise DaikinException("Empty Values.")
-            except (HTTPNotFound, DaikinException) as err:
+            except (
+                HTTPNotFound,
+                DaikinException,
+                aiohttp.ClientError,
+                TimeoutError,
+                OSError,
+            ) as err:
                 _LOGGER.debug("Not a BRP069 device: %s", err)
                 obj = None
         # Try AirBase
