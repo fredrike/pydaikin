@@ -30,14 +30,16 @@ class DaikinBRP072C(DaikinBRP069):
             uuid = uuid3(NAMESPACE_OID, 'pydaikin')
         self._uuid = str(uuid).replace('-', '')
         self.headers = {"X-Daikin-uuid": self._uuid}
-        self.ssl_context = (
-            ssl_context
-            if ssl_context
-            else ssl.create_default_context(ssl.Purpose.SERVER_AUTH)
-        )
-        self.ssl_context.options |= ssl.OP_LEGACY_SERVER_CONNECT
+        # The adapters need legacy renegotiation and weak ciphers, so always
+        # build a private context: a caller's context (Home Assistant passes a
+        # process-wide shared one) must never be weakened. ssl_context is kept
+        # for compatibility only. No CA certificates are loaded (they would be
+        # unused with CERT_NONE), so this does no blocking I/O.
+        del ssl_context
+        self.ssl_context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
         self.ssl_context.check_hostname = False
         self.ssl_context.verify_mode = ssl.CERT_NONE
+        self.ssl_context.options |= ssl.OP_LEGACY_SERVER_CONNECT
         # Fixes SSL WRONG_SIGNATURE_TYPE error
         try:
             self.ssl_context.set_ciphers("DEFAULT:@SECLEVEL=0")
