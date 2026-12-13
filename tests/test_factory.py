@@ -15,6 +15,8 @@ from pydaikin.daikin_skyfi import DaikinSkyFi
 from pydaikin.exceptions import DaikinException, DaikinUnsupportedError
 from pydaikin.factory import DaikinFactory
 
+from .brp069_helpers import reset_connection
+
 
 @pytest_asyncio.fixture
 async def client_session():
@@ -567,6 +569,64 @@ async def test_factory_detects_airbase(aresponses, client_session):
 
     aresponses.assert_all_requests_matched()
     aresponses.assert_no_unused_routes()
+
+
+@pytest.mark.asyncio
+async def test_factory_falls_back_to_airbase_on_disconnect(aresponses, client_session):
+    """A transport error on the BRP069 probe must not abort AirBase detection."""
+    # Mock 404 response for firmware 2.8.0 attempt
+    aresponses.add(
+        path_pattern="/dsiot/multireq",
+        method_pattern="POST",
+        response=aresponses.Response(status=404, text="Not Found"),
+    )
+
+    # The BRP15B61 drops the connection on non-/skyfi/ endpoints instead of
+    # answering 404. Keep resetting across every retry attempt.
+    aresponses.add(
+        path_pattern="/common/basic_info",
+        method_pattern="GET",
+        response=reset_connection,
+        repeat=aresponses.INFINITY,
+    )
+
+    # Mock AirBase responses (uses /skyfi/ prefix)
+    aresponses.add(
+        path_pattern="/skyfi/common/get_datetime",
+        method_pattern="GET",
+        response="ret=OK,sta=2,cur=2023/8/27 21:54:1,reg=eu,dst=1,zone=313",
+    )
+    aresponses.add(
+        path_pattern="/skyfi/common/basic_info",
+        method_pattern="GET",
+        response="ret=OK,type=aircon,reg=au,dst=1,ver=1_3_0,rev=4A,pow=1,err=0,location=0,name=%41%43,icon=0,method=polling,port=30050,id=,pw=,lpw_flag=0,adp_kind=3,led=1,en_setzone=1,mac=409F38D107AC,adp_mode=run,sync_time=0",
+    )
+    aresponses.add(
+        path_pattern="/skyfi/aircon/get_control_info",
+        method_pattern="GET",
+        response="ret=OK,pow=1,mode=2,adv=,stemp=22.0,shum=--,f_rate=5,f_dir=0,f_auto=0,en_demand=0",
+    )
+    aresponses.add(
+        path_pattern="/skyfi/aircon/get_model_info",
+        method_pattern="GET",
+        response="ret=OK,model=NOTSUPPORT,type=N,pv=3.20,en_frate=1,en_fdir=1,en_rtemp_a=0,en_spmode=7,en_ipw_sep=1,en_mompow=0",
+    )
+    aresponses.add(
+        path_pattern="/skyfi/aircon/get_sensor_info",
+        method_pattern="GET",
+        response="ret=OK,htemp=21.0,hhum=-,otemp=15.0,err=0,cmpfreq=0",
+    )
+    aresponses.add(
+        path_pattern="/skyfi/aircon/get_zone_setting",
+        method_pattern="GET",
+        response="ret=OK,zone_name=%41%43,zone_onoff=0",
+    )
+
+    device = await DaikinFactory("192.168.1.100", session=client_session)
+
+    assert isinstance(device, DaikinAirBase)
+    assert device.values.get("mode", invalidate=False) == "2"
+    assert device.values.get("mac", invalidate=False) == "409F38D107AC"
 
 
 @pytest.mark.asyncio
