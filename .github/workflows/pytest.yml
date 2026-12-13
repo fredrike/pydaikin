@@ -17,7 +17,6 @@ jobs:
 
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
       - name: Set up Python ${{ matrix.python-version }}
         id: setup-python
         uses: actions/setup-python@v7
@@ -45,6 +44,9 @@ jobs:
           pre-commit install
 
       - name: Run pre-commit hooks
+        # Hooks are pinned to Python 3.12 in .pre-commit-config.yaml, so they
+        # only need to run once instead of in every matrix job.
+        if: matrix.python-version == '3.12'
         run: >
           git ls-files | xargs pre-commit run
           --show-diff-on-failure
