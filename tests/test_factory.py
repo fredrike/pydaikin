@@ -1095,6 +1095,10 @@ def test_extract_ip_port_discovery_error(monkeypatch):
     [
         ("192.168.1.50", ("192.168.1.50", None), False),
         ("fe80::1", ("fe80::1", None), False),
+        ("fe80::1%eth0", ("fe80::1%eth0", None), False),
+        ("2001:db8::abcd", ("2001:db8::abcd", None), False),
+        ("[2001:db8::1]", ("[2001:db8::1]", None), False),
+        ("[2001:db8::1]:8080", ("[2001:db8::1]", 8080), False),
         ("192.168.1.50:8080", ("192.168.1.50", 8080), False),
         ("livingroom", ("10.0.0.5", 30050), True),
     ],

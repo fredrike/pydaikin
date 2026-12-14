@@ -248,8 +248,12 @@ class DaikinFactory:  # pylint: disable=too-few-public-methods
         """Extract IP and optional port from device_id string or lookup via discovery."""
         # A configured IP address is used as is: discovery replies are not
         # authenticated and must not redirect it (and the key) elsewhere
+        # (also IPv6 in URL brackets, e.g. "[2001:db8::1]")
+        host = device_id
+        if host.startswith('[') and host.endswith(']'):
+            host = host[1:-1]
         try:
-            ipaddress.ip_address(device_id)
+            ipaddress.ip_address(host)
             return device_id, None
         except ValueError:
             pass
