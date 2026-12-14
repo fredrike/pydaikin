@@ -2,7 +2,7 @@
 
 import logging
 import ssl
-from uuid import NAMESPACE_OID, uuid3
+from uuid import NAMESPACE_OID, uuid3, uuid5
 
 from .daikin_brp069 import DaikinBRP069
 
@@ -27,7 +27,7 @@ class DaikinBRP072C(DaikinBRP069):
         super().__init__(device_id, session, fetch_optional=fetch_optional)
         self._key = key
         if uuid is None:
-            uuid = uuid3(NAMESPACE_OID, 'pydaikin')
+            uuid = self._default_uuid(key)
         self._uuid = str(uuid).replace('-', '')
         self.headers = {"X-Daikin-uuid": self._uuid}
         # The adapters need legacy renegotiation and weak ciphers, so always
@@ -48,6 +48,18 @@ class DaikinBRP072C(DaikinBRP069):
             # shouldn't matter
             pass
         self.base_url = f"https://{self.device_ip}"
+
+    @staticmethod
+    def _default_uuid(key):
+        """Return the terminal uuid used when the caller passes none.
+
+        The adapter accepts a registered uuid on every request, so the default
+        must not be a public constant. Derived from the key, it stays stable
+        across runs (no new terminal per start).
+        """
+        if not key:
+            return uuid3(NAMESPACE_OID, "pydaikin")
+        return uuid5(NAMESPACE_OID, f"pydaikin:{key}")
 
     async def init(self):
         """Init status."""
