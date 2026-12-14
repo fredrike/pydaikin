@@ -584,12 +584,16 @@ async def test_get_resource_logs_no_credentials(
     with caplog.at_level(logging.DEBUG, logger="pydaikin"):
         await device._get_resource("common/register_terminal", params)
 
+    # Only pydaikin's own records: the test server's aiohttp.access log line
+    # contains the raw request URL by design.
+    text = "\n".join(
+        r.getMessage() for r in caplog.records if r.name.startswith("pydaikin")
+    )
     assert (
-        "/common/register_terminal {'key': '****', 'pass': '****', 'pow': '1'}"
-        in caplog.text
+        "/common/register_terminal {'key': '****', 'pass': '****', 'pow': '1'}" in text
     )
     for secret in ("SECRETKEY", "SECRETPASS", "SECRETUUID"):
-        assert secret not in caplog.text
+        assert secret not in text
 
 
 @pytest.mark.asyncio
