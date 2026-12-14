@@ -1,4 +1,5 @@
 import asyncio
+import logging
 from unittest.mock import MagicMock
 
 from aiohttp.client_exceptions import ClientResponseError
@@ -7,6 +8,7 @@ import pytest
 
 from pydaikin.daikin_base import Appliance
 from pydaikin.daikin_brp069 import DaikinBRP069
+from pydaikin.daikin_brp072c import DaikinBRP072C
 from pydaikin.response import parse_response
 
 from .test_init import client_session
@@ -561,6 +563,33 @@ async def test_get_resource_forbidden(aresponses, client_session):
     device = DaikinBRP069('192.168.1.100', session=client_session)
     with pytest.raises(HTTPForbidden):
         await device._get_resource('common/get_datetime')
+
+
+@pytest.mark.parametrize("status", [200, 202, 404])
+@pytest.mark.asyncio
+async def test_get_resource_logs_no_credentials(
+    aresponses, client_session, caplog, status
+):
+    """Key, password and uuid stay out of the debug log, the request does not."""
+    aresponses.add(
+        path_pattern="/common/register_terminal",
+        method_pattern="GET",
+        response=aresponses.Response(status=status, text="ret=OK"),
+    )
+    device = DaikinBRP072C(
+        "192.168.1.100", session=client_session, key="SECRETKEY", uuid="SECRETUUID"
+    )
+    params = {"key": "SECRETKEY", "pass": "SECRETPASS", "pow": "1"}
+
+    with caplog.at_level(logging.DEBUG, logger="pydaikin"):
+        await device._get_resource("common/register_terminal", params)
+
+    assert (
+        "/common/register_terminal {'key': '****', 'pass': '****', 'pow': '1'}"
+        in caplog.text
+    )
+    for secret in ("SECRETKEY", "SECRETPASS", "SECRETUUID"):
+        assert secret not in caplog.text
 
 
 @pytest.mark.asyncio
