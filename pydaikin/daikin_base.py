@@ -248,12 +248,13 @@ class Appliance(DaikinPowerMixin):
         ``strict`` marks a write: it is sent once, never retried, and a non-OK
         ``ret`` or HTTP 404 raises instead of returning an empty dict.
         """
+        # Never log credentials: "pass" (SkyFi), "key" and the X-Daikin-uuid
+        # header (BRP072C)
         _LOGGER.debug(
-            "Calling: %s/%s %s [%s]",
+            "Calling: %s/%s %s",
             self.base_url,
             path,
-            params if "pass" not in params else {**params, **{"pass": "****"}},
-            self.headers,
+            {k: "****" if k in ("pass", "key") else v for k, v in params.items()},
         )
 
         # cannot manage session on outer async with or this will close the session
@@ -277,13 +278,15 @@ class Appliance(DaikinPowerMixin):
                     raise HTTPForbidden(reason=f"HTTP 403 Forbidden for {response.url}")
                 # Airbase returns a 404 response on invalid urls but requires fallback
                 if response.status == 404 and not strict:
-                    _LOGGER.debug("HTTP 404 Not Found for %s", response.url)
+                    _LOGGER.debug(
+                        "HTTP 404 Not Found for %s", response.url.with_query(None)
+                    )
                     return {}  # return an empty dict to indicate successful connection but bad data
                 if response.status != 200:
                     _LOGGER.debug(
                         "Unexpected HTTP status code %s for %s",
                         response.status,
-                        response.url,
+                        response.url.with_query(None),
                     )
                 response.raise_for_status()
                 body = await response.text()
