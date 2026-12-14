@@ -1,5 +1,6 @@
 "Factory to generate Pydaikin complete objects"
 
+import ipaddress
 import logging
 import re
 from typing import Optional, Tuple
@@ -245,6 +246,18 @@ class DaikinFactory:  # pylint: disable=too-few-public-methods
     @staticmethod
     def _extract_ip_port(device_id: str) -> Tuple[str, Optional[int]]:
         """Extract IP and optional port from device_id string or lookup via discovery."""
+        # A configured IP address is used as is: discovery replies are not
+        # authenticated and must not redirect it (and the key) elsewhere
+        # (also IPv6 in URL brackets, e.g. "[2001:db8::1]")
+        host = device_id
+        if host.startswith('[') and host.endswith(']'):
+            host = host[1:-1]
+        try:
+            ipaddress.ip_address(host)
+            return device_id, None
+        except ValueError:
+            pass
+
         # Check if there's a port specified in the device_id
         port_match = re.match(r'^(.+):(\d+)$', device_id)
         if port_match:
