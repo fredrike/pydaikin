@@ -396,13 +396,13 @@ class DaikinBRP084(Appliance):
             horizontal = self._is_swing_axis_on(data, mode, "horizontal")
 
             if horizontal and vertical:
-                return 'both'
+                return "both"
             if horizontal:
-                return 'horizontal'
+                return "horizontal"
             if vertical:
-                return 'vertical'
+                return "vertical"
 
-        return 'off'  # Default return value
+        return "off"  # Default return value
 
     def _safe_extract(self, response: dict, *keys) -> Optional[str]:
         """Extract a value from the response, returning None if not found."""
