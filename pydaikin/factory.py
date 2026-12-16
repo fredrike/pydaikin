@@ -121,11 +121,13 @@ class DaikinFactory:  # pylint: disable=too-few-public-methods
                 except DaikinException as err:
                     # The last-resort driver could not read any values at all.
                     # If discovery identifies a known unsupported fingerprint,
-                    # report it instead of the bare exception.
+                    # report it instead of the bare exception. Any other device
+                    # keeps the bare error, which callers may retry: a supported
+                    # adapter ends up here after a transient failure.
                     if not isinstance(obj, DaikinAirBase):
                         raise
                     discovery_info = get_discovery_info(device_ip)
-                    if discovery_info is None:
+                    if discovery_info is None or not is_unsupported(discovery_info):
                         raise
                     raise DaikinUnsupportedError(
                         self._unsupported_device_message(obj, device_id, discovery_info)
