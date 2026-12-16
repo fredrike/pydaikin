@@ -251,7 +251,8 @@ class DaikinBRP069(Appliance):
         """
         try:
             data = await self._get_resource(self.MONITOR_RESOURCE)
-        except (ClientError, asyncio.TimeoutError) as exc:
+        except (ClientError, asyncio.TimeoutError, ValueError) as exc:
+            # ValueError: the answer is not a Daikin response
             _LOGGER.debug("%s not available: %s", self.MONITOR_RESOURCE, exc)
             return False
         if data:

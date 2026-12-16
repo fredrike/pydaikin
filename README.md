@@ -75,6 +75,14 @@ AirBase (BRP15B61) adapters only get the pre-read validation; their own `set()` 
 
 Other adapters report `1.0`.
 
+### Diagnostic data (BRP069)
+
+`await device.enable_monitor_data()` makes `update_status()` also poll `aircon/get_monitordata` and returns `True` if the adapter answers it. It is opt-in because it adds a request to every update. It provides:
+
+* `heat_exchanger_temperature` - indoor heat exchanger temperature in °C
+* `fan_speed` - indoor fan speed as reported by the unit (no documented unit), `0` when stopped
+* `outside_temperature` - stays available while the unit is off, when `get_sensor_info` answers `otemp=-`
+
 ## Firmware Version 2.8.0 Support
 
 Firmware version 2.8.0 introduces a different API structure compared to earlier versions. PyDaikin automatically detects and handles this firmware version.

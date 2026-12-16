@@ -18,6 +18,8 @@ MONDATA_OFF = (
     "mode=34,pow=30,rawrtmp=2b323230,humid=--,trtmp=2b333130,fangl=2b313336,"
     "hetmp=2b323830,itelc=--,eepid=--,cmpfrq=303030,otmp=2b313130,stemp=--"
 )
+# Same unit at -3.5 °C outside (made up: no sub-zero sample yet)
+MONDATA_SUB_ZERO = MONDATA_OFF.replace("otmp=2b313130", "otmp=2d303335")
 # Unit heating: outdoor +12.5 °C, heat exchanger +54.5 °C, fan 116
 MONDATA_ON = (
     "ret=OK,mondata=pv=0,cpv=0,cpv_minor=00,mac=000000000000,fan=313136,tap=41,"
@@ -78,11 +80,21 @@ async def test_monitor_data_enabled(aresponses, client_session):
     aresponses.assert_no_unused_routes()
 
 
+@pytest.mark.asyncio
+async def test_monitor_data_sub_zero(aresponses, client_session):
+    """Negative outdoor temperatures keep their sign."""
+    device = DaikinBRP069("127.0.0.1", session=client_session)
+    aresponses.add(path_pattern=MONITOR, response=MONDATA_SUB_ZERO)
+    assert await device.enable_monitor_data()
+    assert device.outside_temperature == -3.5
+
+
 @pytest.mark.parametrize(
     "reply",
     [
         pytest.param((404, "Not Found"), id="not_found"),
         pytest.param((200, "ret=NG"), id="rejected"),
+        pytest.param((200, "<html></html>"), id="invalid_reply"),
         pytest.param(
             (200, "ret=OK,mondata=pv=0,fan=--,hetmp=--,otmp=--"), id="no_fields"
         ),
