@@ -5,6 +5,7 @@ import pytest
 import pytest_asyncio
 
 from pydaikin.daikin_brp069 import DaikinBRP069
+from pydaikin.daikin_brp084 import DaikinBRP084
 
 from .brp069_helpers import reset_connection
 
@@ -121,3 +122,13 @@ async def test_monitor_data_unavailable(aresponses, client_session, reply):
     assert not device.support_heat_exchanger_temperature
     assert not device.support_fan_speed
     assert device.outside_temperature is None
+
+
+@pytest.mark.asyncio
+async def test_monitor_data_unsupported_device(aresponses, client_session):
+    """Other device types report the data as unavailable without a request."""
+    device = DaikinBRP084("127.0.0.1", session=client_session)
+
+    assert not await device.enable_monitor_data()
+
+    assert not aresponses.history
