@@ -6,6 +6,8 @@ from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 import logging
 from typing import Optional
 
+from aiohttp import ClientError
+
 from .daikin_base import Appliance
 from .exceptions import DaikinCommandRejected, DaikinException, DaikinVerificationError
 
@@ -30,6 +32,20 @@ def _is_half_degree(value) -> bool:
         return False
 
 
+def _decode_monitor_value(value: str, scale: int) -> Optional[str]:
+    """Decode a get_monitordata field: hex-encoded ASCII, e.g. 2b313035 -> "+105".
+
+    Returns the number divided by ``scale`` as a string, or None for fields the
+    unit does not report (``--``) or cannot be decoded.
+    """
+    try:
+        number = int(bytes.fromhex(value).decode("ascii"))
+    except (ValueError, UnicodeDecodeError):
+        return None
+    return str(number / scale) if scale != 1 else str(number)
+
+
+# pylint: disable-next=too-many-public-methods
 class DaikinBRP069(Appliance):
     """Daikin class for BRP069[A-B]xx units."""
 
@@ -132,6 +148,17 @@ class DaikinBRP069(Appliance):
 
     RESOURCE_KEY_MAP = {"aircon/get_demand_control": {"mode": "dmd_mode"}}
 
+    # Diagnostic data, polled once enabled (see enable_monitor_data()).
+    # Its fields are hex-encoded ASCII and some names (mode, pow) clash with
+    # get_control_info, so only these are decoded and stored, under new keys:
+    # field -> (values key, divisor)
+    MONITOR_RESOURCE = "aircon/get_monitordata"
+    MONITOR_FIELDS = {
+        "otmp": ("mon_otemp", 10),  # outdoor temperature, also while off
+        "hetmp": ("mon_hetemp", 10),  # indoor heat exchanger temperature
+        "fan": ("mon_fan", 1),  # indoor fan speed, 0 when stopped
+    }
+
     VALUES_SUMMARY = [
         'name',
         'ip',
@@ -216,6 +243,35 @@ class DaikinBRP069(Appliance):
         else:
             await self.update_status(resources)
 
+    async def enable_monitor_data(self) -> bool:
+        """Poll get_monitordata from now on if this adapter answers it.
+
+        Opt-in, as it adds a request to every status update. Returns True if
+        the data is available.
+        """
+        try:
+            data = await self._get_resource(self.MONITOR_RESOURCE)
+        except (ClientError, asyncio.TimeoutError, ValueError) as exc:
+            # ValueError: the answer is not a Daikin response
+            _LOGGER.debug("%s not available: %s", self.MONITOR_RESOURCE, exc)
+            return False
+        if data:
+            self._monitor_data = True
+            self.values.update_by_resource(self.MONITOR_RESOURCE, data)
+        return self._monitor_data
+
+    async def _get_resource(self, path: str, params: Optional[dict] = None):
+        """Return the resource, keeping only the decoded get_monitordata fields."""
+        data = await super()._get_resource(path, params)
+        if path != self.MONITOR_RESOURCE:
+            return data
+        decoded = {}
+        for field, (key, scale) in self.MONITOR_FIELDS.items():
+            value = _decode_monitor_value(data.get(field, ""), scale)
+            if value is not None:
+                decoded[key] = value
+        return decoded
+
     def __init__(self, device_id, session=None, *, fetch_optional=False):
         """Initialize BRP069.
 
@@ -226,6 +282,7 @@ class DaikinBRP069(Appliance):
         """
         super().__init__(device_id, session)
         self._fetch_optional = fetch_optional
+        self._monitor_data = False
         # Serialises set() transactions and status polling
         self._control_lock = asyncio.Lock()
         self._step_status = "unknown"
@@ -308,6 +365,9 @@ class DaikinBRP069(Appliance):
 
         if self.support_demand_control:
             resources.append("aircon/get_demand_control")
+
+        if self._monitor_data:
+            resources.append(self.MONITOR_RESOURCE)
 
         return resources
 

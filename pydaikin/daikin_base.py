@@ -372,6 +372,10 @@ class Appliance(DaikinPowerMixin):
 
         self._register_energy_consumption_history()
 
+    async def enable_monitor_data(self) -> bool:
+        """Poll the unit's diagnostic data, if supported. Returns True if enabled."""
+        return False
+
     def get_info_resources(self):
         """Returns info_resources"""
         return self.INFO_RESOURCES
@@ -542,8 +546,35 @@ class Appliance(DaikinPowerMixin):
 
     @property
     def outside_temperature(self) -> Optional[float]:
-        """Return current outside temperature."""
-        return self._parse_number('otemp')
+        """Return current outside temperature.
+
+        Some units only report it while running; their diagnostic data, when
+        available, still has it while they are off.
+        """
+        temperature = self._parse_number('otemp')
+        if temperature is None:
+            temperature = self._parse_number("mon_otemp")
+        return temperature
+
+    @property
+    def support_heat_exchanger_temperature(self) -> bool:
+        """Return True if the indoor heat exchanger temperature is reported."""
+        return "mon_hetemp" in self.values
+
+    @property
+    def heat_exchanger_temperature(self) -> Optional[float]:
+        """Return the indoor heat exchanger temperature."""
+        return self._parse_number("mon_hetemp")
+
+    @property
+    def support_fan_speed(self) -> bool:
+        """Return True if the indoor fan speed is reported."""
+        return "mon_fan" in self.values
+
+    @property
+    def fan_speed(self) -> Optional[float]:
+        """Return the indoor fan speed as reported by the unit (0 when stopped)."""
+        return self._parse_number("mon_fan")
 
     @property
     def inside_temperature(self) -> Optional[float]:
