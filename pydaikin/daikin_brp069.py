@@ -7,6 +7,7 @@ import logging
 from typing import Optional
 
 from aiohttp import ClientError
+from aiohttp.web_exceptions import HTTPForbidden
 
 from .daikin_base import Appliance
 from .exceptions import DaikinCommandRejected, DaikinException, DaikinVerificationError
@@ -251,7 +252,13 @@ class DaikinBRP069(Appliance):
         """
         try:
             data = await self._get_resource(self.MONITOR_RESOURCE)
-        except (ClientError, asyncio.TimeoutError, ValueError) as exc:
+        except (
+            ClientError,
+            asyncio.TimeoutError,
+            HTTPForbidden,
+            ValueError,
+        ) as exc:
+            # HTTPForbidden is not a ClientError
             # ValueError: the answer is not a Daikin response
             _LOGGER.debug("%s not available: %s", self.MONITOR_RESOURCE, exc)
             return False
