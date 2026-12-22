@@ -2928,3 +2928,28 @@ def test_jp_humidity_falls_back_to_remembered_mode_when_off():
     )
     settings = device._parse_mode_settings(response, "off")
     assert settings["shum"] == 50.0
+
+
+def test_jp_humidity_write_acknowledgement_keeps_step():
+    """A write acknowledgement (no md) must not clobber the learned step."""
+    device = DaikinBRP084('127.0.0.1', session=MagicMock())
+    full = _jp_indoor_response(
+        [
+            {"pn": "p_01", "pv": "0200"},
+            {"pn": "p_02", "pv": "2E"},
+            {"pn": "p_09", "pv": "0A00"},
+            {"pn": "p_05", "pv": "000000"},
+            {"pn": "p_0B", "pv": "0B", "md": {"pt": "b", "st": 5}},
+            {"pn": "p_0C", "pv": "01"},
+        ]
+    )
+    assert device._parse_mode_settings(full, "cool")["shum"] == 55.0
+    # Acknowledgement-shaped response: same leaves, no md block.
+    ack = _jp_indoor_response(
+        [
+            {"pn": "p_01", "pv": "0200"},
+            {"pn": "p_0B", "pv": "0B"},
+            {"pn": "p_0C", "pv": "01"},
+        ]
+    )
+    assert device._parse_mode_settings(ack, "cool")["shum"] == 55.0

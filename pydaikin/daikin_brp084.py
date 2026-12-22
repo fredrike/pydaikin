@@ -402,8 +402,12 @@ class DaikinBRP084(Appliance):
         self._humidity_modes.add(mode)
         path = self.get_path("humidity_settings", mode, "value")
         raw = self._safe_extract(response, *path)
-        step = self.decode_step(self._find_md_st(response, path))
-        self._humidity_steps[mode] = step
+        md_st = self._find_md_st(response, path)
+        if md_st:
+            # Write acknowledgements carry no md; keep the step learned
+            # from the last full read instead of resetting it to 1.
+            self._humidity_steps[mode] = self.decode_step(md_st)
+        step = self._humidity_steps.get(mode, 1)
         if flag != "01" or raw is None:
             return None
         try:
