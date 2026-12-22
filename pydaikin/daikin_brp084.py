@@ -124,6 +124,14 @@ class DaikinBRP084(Appliance):
         # Powerful (outdoor e_3002/p_44): 00=off, 01=on. Verified live
         # read+write; the unit also auto-cancels after ~20 min.
         "powerful": E_1003_PATH + ["e_3002", "p_44"],
+        # Streamer (indoor e_3003/p_20): 00=off, 01=on. Reported on JP
+        # firmware 3.x; the classic BRP084 stub previously said unsupported.
+        "streamer": E_1002_E_3003_PATH + ["p_20"],
+        # Heat Plus (indoor e_3003/p_1C): 00=off, 01=on. Only present on
+        # models with the leaf (e.g. JP 8F81); absent on B381 units.
+        "heat_plus": E_1002_E_3003_PATH + ["p_1C"],
+        # Laundry (indoor e_3003/p_25): 00=off, 01=on. 8F81 only.
+        "laundry": E_1002_E_3003_PATH + ["p_25"],
         "dry_comfort_offset": E_1002_E_3001_PATH + ["p_34"],
         # Outdoor unit compressor state (e_2006): p_01 is a run flag, p_04 the
         # operating frequency in Hz as a little-endian uint16. Found by sweeping
@@ -170,6 +178,29 @@ class DaikinBRP084(Appliance):
             "dry": {
                 "vertical": E_1002_E_3001_PATH + ["p_22"],
                 "horizontal": E_1002_E_3001_PATH + ["p_23"],
+            },
+        },
+        # Per-mode humidity settings (value/flag leaf pair in e_3001).
+        # The flag selects the setting: 00/05=off, 01=percentage held in
+        # the value leaf (count x md.st), 02=auto, 03=autoHigh, 04=autoLow,
+        # 06=continuous. Only modes whose leaf pair the adapter reports
+        # take a humidity setting (JP 8F81: cool + dry; B381: none).
+        "humidity_settings": {
+            "auto": {
+                "value": E_1002_E_3001_PATH + ["p_2E"],
+                "flag": E_1002_E_3001_PATH + ["p_2F"],
+            },
+            "cool": {
+                "value": E_1002_E_3001_PATH + ["p_0B"],
+                "flag": E_1002_E_3001_PATH + ["p_0C"],
+            },
+            "hot": {
+                "value": E_1002_E_3001_PATH + ["p_2C"],
+                "flag": E_1002_E_3001_PATH + ["p_2D"],
+            },
+            "dry": {
+                "value": E_1002_E_3001_PATH + ["p_30"],
+                "flag": E_1002_E_3001_PATH + ["p_31"],
             },
         },
         # Energy data
@@ -250,6 +281,18 @@ class DaikinBRP084(Appliance):
             '00': 'off',
             '01': 'on',
         },
+        'streamer': {
+            '00': 'off',
+            '01': 'on',
+        },
+        'heat_plus': {
+            '00': 'off',
+            '01': 'on',
+        },
+        'laundry': {
+            '00': 'off',
+            '01': 'on',
+        },
     }
 
     # The values for turning swing axis on/off
@@ -260,7 +303,16 @@ class DaikinBRP084(Appliance):
     REVERSE_FAN_MODE_MAP = {v: k for k, v in FAN_MODE_MAP.items()}
 
     # On/off feature toggles handled together (share mutual-exclusion rules).
-    POWER_TOGGLES = ('comfort', 'econo', 'outdoor_quiet', 'powerful')
+    # streamer/heat_plus/laundry take no part in the Powerful/trio exclusion.
+    POWER_TOGGLES = (
+        'comfort',
+        'econo',
+        'outdoor_quiet',
+        'powerful',
+        'streamer',
+        'heat_plus',
+        'laundry',
+    )
 
     VALUES_TRANSLATION = {}
     VALUES_SUMMARY = []
@@ -301,11 +353,86 @@ class DaikinBRP084(Appliance):
         self._last_mode: Optional[str] = None
         self._set_lock = asyncio.Lock()
         self._mode_settings: Dict[tuple, Optional[str]] = {}
+        # Modes whose humidity leaf pair the adapter has reported, and the
+        # percentage step (md.st) of each mode's value leaf.
+        self._humidity_modes: set = set()
+        self._humidity_steps: Dict[str, int] = {}
 
     @staticmethod
     def hex_to_temp(value: str, divisor=2) -> float:
         """Convert hexadecimal temperature to float."""
         return int(value[:2], 16) / divisor
+
+    @staticmethod
+    def decode_step(step: str) -> float:
+        """Decode a dgc_status ``md.st`` step byte.
+
+        The low nibble counts and the high nibble is a power-of-ten
+        exponent (wrapping past 8), e.g. st=5 -> 5, st=245 -> 0.5.
+        """
+        try:
+            byte = int(step)
+        except (TypeError, ValueError):
+            return 1
+        if not 0 <= byte <= 255:
+            return 1
+        exponent = byte >> 4
+        return (byte & 0x0F) * 10 ** (exponent if exponent < 8 else exponent - 16) or 1
+
+    @staticmethod
+    def encode_humidity_percent(percent: float, step: float) -> str:
+        """Encode a humidity percentage as the value leaf's count hex."""
+        count = int(round(float(percent) / step)) if step else 0
+        return format(count & 0xFF, "02X")
+
+    def _parse_humidity(self, response: dict, mode: Optional[str]) -> Optional[float]:
+        """Decode the mode's humidity percentage, or None.
+
+        Only flag 01 (percentage) has a numeric value; off and the named
+        settings (auto/autoHigh/autoLow/continuous) report no target.
+        Records the mode and its md.st step so writes can be encoded.
+        """
+        if mode not in self.API_PATHS["humidity_settings"]:
+            return None
+        flag = self._safe_extract(
+            response, *self.get_path("humidity_settings", mode, "flag")
+        )
+        if flag is None:
+            return None
+        self._humidity_modes.add(mode)
+        path = self.get_path("humidity_settings", mode, "value")
+        raw = self._safe_extract(response, *path)
+        step = self.decode_step(self._find_md_st(response, path))
+        self._humidity_steps[mode] = step
+        if flag != "01" or raw is None:
+            return None
+        try:
+            return int(raw[:2], 16) * step
+        except (TypeError, ValueError):
+            return None
+
+    @classmethod
+    def _find_md_st(cls, response: dict, path) -> str:
+        """Read md.st of the leaf addressed by a full API path."""
+        entries = [
+            entry.get("pc")
+            for entry in response.get("responses", [])
+            if entry.get("fr") == path[0] and "pc" in entry
+        ]
+        if not entries:
+            return ""
+        return cls._walk_md_st(entries, path[1:])
+
+    @classmethod
+    def _walk_md_st(cls, nodes, path) -> str:
+        if not path:
+            return ""
+        for node in nodes:
+            if isinstance(node, dict) and node.get("pn") == path[0]:
+                if len(path) == 1:
+                    return str(node.get("md", {}).get("st", ""))
+                return cls._walk_md_st(node.get("pch") or [], path[1:])
+        return ""
 
     @staticmethod
     def temp_to_hex(temperature: float, divisor=2) -> str:
@@ -530,6 +657,8 @@ class DaikinBRP084(Appliance):
             settings = self._parse_mode_settings(response, self.values["mode"])
             for key, default in (("stemp", "--"), ("f_rate", "auto"), ("f_dir", "off")):
                 self.values[key] = settings.get(key, default)
+            if "shum" in settings:
+                self.values["shum"] = settings["shum"]
 
             # Optional feature toggles, vane position, capability flags and
             # outdoor sensors (each guarded - not all firmware exposes them).
@@ -712,6 +841,14 @@ class DaikinBRP084(Appliance):
             settings["f_dir"] = self.get_swing_state(
                 response, default=default, mode=mode
             )
+        humidity_mode = (
+            mode if mode in self.API_PATHS["humidity_settings"] else self._last_mode
+        )
+        humidity = self._parse_humidity(response, humidity_mode)
+        if humidity_mode in self._humidity_modes:
+            # Key presence drives support_target_humidity; a None value
+            # (off / named setting) means no numeric target.
+            settings["shum"] = humidity
         return settings
 
     def _mode_paths(self, mode: Optional[str]) -> list:
@@ -947,6 +1084,37 @@ class DaikinBRP084(Appliance):
             ),
         )
 
+    def _handle_humidity_setting(self, settings, requests):
+        """Handle target-humidity writes for modes with a humidity leaf pair.
+
+        Only percentage targets are written (flag 01, value = percent /
+        md.st); a None target switches the setting off (flag 00). Named
+        settings (auto/autoHigh/autoLow/continuous) are read-only here.
+        Modes the adapter never reported a humidity pair for are skipped.
+        """
+        if "shum" not in settings:
+            return
+        mode = self._get_setting_mode(settings)
+        if mode not in self._humidity_modes:
+            return
+        value = settings["shum"]
+        if value is None:
+            flag, encoded = "00", None
+        elif isinstance(value, (int, float)) and not isinstance(value, bool):
+            step = self._humidity_steps.get(mode, 1)
+            flag, encoded = "01", self.encode_humidity_percent(value, step)
+        else:
+            return
+        self.add_request(
+            requests, self.get_path("humidity_settings", mode, "flag"), flag
+        )
+        if encoded is not None:
+            self.add_request(
+                requests,
+                self.get_path("humidity_settings", mode, "value"),
+                encoded,
+            )
+
     def _handle_feature_toggles(self, settings, requests):
         """Handle comfort/econo/outdoor_quiet/powerful on-off toggles.
 
@@ -1017,6 +1185,7 @@ class DaikinBRP084(Appliance):
         self._handle_temperature_setting(settings, requests)
         self._handle_dry_comfort_offset_setting(settings, requests)
         self._handle_fan_setting(settings, requests)
+        self._handle_humidity_setting(settings, requests)
         # vane_vertical takes precedence over swing for the vertical axis, so
         # handle swing first and let an explicit vane position override it.
         self._handle_swing_setting(settings, requests)
@@ -1059,10 +1228,47 @@ class DaikinBRP084(Appliance):
             ) == "1":
                 await self._refresh_missing_settings()
 
-    # pylint: disable=unused-argument
     async def set_streamer(self, mode):
-        """Streamer mode not supported in firmware 2.8.0"""
-        _LOGGER.debug("Streamer mode not supported in firmware 2.8.0")
+        """Enable or disable the streamer (indoor e_3003/p_20)."""
+        await self.set({'streamer': mode})
+
+    @property
+    def support_streamer_mode(self) -> bool:
+        """Return True if the device reports a streamer state."""
+        return 'streamer' in self.values
+
+    @property
+    def streamer_mode(self) -> Optional[str]:
+        """Return current streamer state ('on'/'off')."""
+        return self.values.get('streamer')
+
+    async def set_heat_plus_mode(self, mode):
+        """Enable or disable Heat Plus (indoor e_3003/p_1C, 8F81 only)."""
+        await self.set({'heat_plus': mode})
+
+    @property
+    def support_heat_plus_mode(self) -> bool:
+        """Return True if the device reports a Heat Plus state."""
+        return 'heat_plus' in self.values
+
+    @property
+    def heat_plus_mode(self) -> Optional[str]:
+        """Return current Heat Plus state ('on'/'off')."""
+        return self.values.get('heat_plus')
+
+    async def set_laundry_mode(self, mode):
+        """Enable or disable laundry mode (indoor e_3003/p_25, 8F81 only)."""
+        await self.set({'laundry': mode})
+
+    @property
+    def support_laundry_mode(self) -> bool:
+        """Return True if the device reports a laundry state."""
+        return 'laundry' in self.values
+
+    @property
+    def laundry_mode(self) -> Optional[str]:
+        """Return current laundry state ('on'/'off')."""
+        return self.values.get('laundry')
 
     # pylint: disable=unused-argument
     async def set_holiday(self, mode):
