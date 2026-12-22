@@ -2953,3 +2953,64 @@ def test_jp_humidity_write_acknowledgement_keeps_step():
         ]
     )
     assert device._parse_mode_settings(ack, "cool")["shum"] == 55.0
+
+
+@pytest.mark.parametrize(
+    "step, expected",
+    [
+        (5, 5),
+        ("5", 5),
+        (245, 0.5),
+        (0, 1),
+        (16, 1),
+        (None, 1),
+        ("abc", 1),
+        (-1, 1),
+        (256, 1),
+    ],
+)
+def test_decode_step(step, expected):
+    """md.st decodes as low nibble x 10**high nibble; bad input defaults to 1."""
+    assert DaikinBRP084.decode_step(step) == expected
+
+
+def test_jp_humidity_malformed_value_returns_none():
+    """A non-hex humidity value leaf decodes to no target instead of raising."""
+    device = DaikinBRP084('127.0.0.1', session=MagicMock())
+    response = _jp_indoor_response(
+        [
+            {"pn": "p_01", "pv": "0200"},
+            {"pn": "p_0B", "pv": "zz", "md": {"pt": "b", "st": 5}},
+            {"pn": "p_0C", "pv": "01"},
+        ]
+    )
+    assert device._parse_humidity(response, "cool") is None
+
+
+def test_find_md_st_unknown_resource_returns_empty():
+    """No matching fr entry (or empty walk) yields an empty step string."""
+    assert DaikinBRP084._find_md_st({"responses": []}, ["/x", "a"]) == ""
+    assert DaikinBRP084._walk_md_st([], []) == ""
+
+
+def test_handle_humidity_setting_ignores_non_numeric_target():
+    """Named humidity settings are read-only; strings write nothing."""
+    device = DaikinBRP084('127.0.0.1', session=MagicMock())
+    device.values.update({'mode': 'cool'})
+    device._humidity_modes.add('cool')
+    requests = []
+    device._handle_humidity_setting({'shum': 'auto'}, requests)
+    assert requests == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "method, key",
+    [("set_heat_plus_mode", "heat_plus"), ("set_laundry_mode", "laundry")],
+)
+async def test_jp_toggle_setters_delegate_to_set(method, key):
+    """Heat Plus and laundry setters go through the toggle write path."""
+    device = DaikinBRP084('127.0.0.1', session=MagicMock())
+    device.set = AsyncMock()
+    await getattr(device, method)('on')
+    device.set.assert_awaited_once_with({key: 'on'})
