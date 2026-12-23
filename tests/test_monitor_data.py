@@ -93,6 +93,7 @@ async def test_monitor_data_sub_zero(aresponses, client_session):
 @pytest.mark.parametrize(
     "reply",
     [
+        pytest.param((403, "Forbidden"), id="forbidden"),
         pytest.param((404, "Not Found"), id="not_found"),
         pytest.param((200, "ret=NG"), id="rejected"),
         pytest.param((200, "<html></html>"), id="invalid_reply"),
