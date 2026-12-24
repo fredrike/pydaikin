@@ -757,14 +757,15 @@ class DaikinBRP084(Appliance):
         if raw is not None:
             self.values["compressor_running"] = "1" if raw == "01" else "0"
 
-        # Outdoor-unit compressor temperature.
+        # Outdoor-unit compressor temperature. Some units intermittently
+        # report it as null; skip it rather than failing the whole update.
         try:
             self.values['cmp_temp'] = str(
                 self.hex_le_to_temp(
                     self.find_value_by_pn(response, *self.get_path("compressor_temp"))
                 )
             )
-        except DaikinException:
+        except (DaikinException, TypeError, ValueError):
             pass
 
         # Decoded model strings.
