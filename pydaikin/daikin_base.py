@@ -5,6 +5,7 @@ from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 import functools
 import logging
+import math
 import socket
 from ssl import SSLContext
 from typing import Optional, Self
@@ -110,6 +111,10 @@ class Appliance(DaikinPowerMixin):
 
     # Target temperature resolution in °C reported to consumers
     TARGET_TEMPERATURE_STEP = 1.0
+
+    # Per mode (human name, see TRANSLATIONS): the values keys of the lowest
+    # and highest target temperature the device reports; None if not reported
+    TARGET_TEMPERATURE_LIMIT_KEYS: dict[str, tuple[Optional[str], Optional[str]]] = {}
 
     def __init_subclass__(cls, **kwargs):
         """Validate that concrete subclasses override required class attributes."""
@@ -590,6 +595,45 @@ class Appliance(DaikinPowerMixin):
     def target_temperature_step(self) -> float:
         """Return the target temperature resolution accepted by the device."""
         return self.TARGET_TEMPERATURE_STEP
+
+    def _reported_temperature_limit(self, key: Optional[str]) -> Optional[float]:
+        """Return a finite temperature limit without invalidating the cache."""
+        if key is None:
+            return None
+        try:
+            value = float(self.values.get(key, invalidate=False))
+        except (TypeError, ValueError):
+            return None
+        return value if math.isfinite(value) else None
+
+    def _target_temperature_limits(self) -> tuple[Optional[float], Optional[float]]:
+        """Return the reported (lowest, highest) target temperature of the mode."""
+        mode = self.daikin_to_human("mode", self.values.get("mode", invalidate=False))
+        low_key, high_key = self.TARGET_TEMPERATURE_LIMIT_KEYS.get(mode, (None, None))
+        low = self._reported_temperature_limit(low_key)
+        high = self._reported_temperature_limit(high_key)
+        if low is not None and high is not None and low > high:
+            # No way to tell which of the two is wrong
+            return None, None
+        return low, high
+
+    @property
+    def min_target_temperature(self) -> Optional[float]:
+        """Return the reported minimum setpoint for the selected mode.
+
+        The last selected mode applies while the unit is off. None if no valid
+        lower limit is available.
+        """
+        return self._target_temperature_limits()[0]
+
+    @property
+    def max_target_temperature(self) -> Optional[float]:
+        """Return the reported maximum setpoint for the selected mode.
+
+        The last selected mode applies while the unit is off. None if no valid
+        upper limit is available.
+        """
+        return self._target_temperature_limits()[1]
 
     @property
     def compressor_frequency(self) -> Optional[float]:

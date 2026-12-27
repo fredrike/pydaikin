@@ -202,6 +202,13 @@ class DaikinBRP069(Appliance):
     # a rejected half degree there is unlikely a range error (17.5 and 30.5
     # never fall back)
     WHOLE_DEGREE_FALLBACK_RANGE = (18, 30)
+    # get_model_info fields with the setpoint limits (Faikout wiki). hmlmt_l
+    # (S21 FU02) is reported by real adapters; hmlmt_h, cmlmt_l and cmlmt_h
+    # are only known from the Daikin app and used if a device reports them
+    TARGET_TEMPERATURE_LIMIT_KEYS = {
+        "hot": ("hmlmt_l", "hmlmt_h"),
+        "cool": ("cmlmt_l", "cmlmt_h"),
+    }
     # get_control_info fields a set_control_info request is built from
     CONTROL_KEYS = ("pow", "mode", "stemp", "shum")
     # Time budget for the read-only resync after an unknown write outcome
