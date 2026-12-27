@@ -205,6 +205,33 @@ def test_support_advanced_modes(values, expected):
 
 
 @pytest.mark.parametrize(
+    "values, expected",
+    [
+        ({}, (False, False, False)),
+        ({"en_spmode": "7"}, (False, False, False)),
+        ({"adv": ""}, (True, True, True)),
+        ({"adv": "", "en_spmode": "-"}, (True, True, True)),
+        ({"adv": "", "en_spmode": "-2"}, (True, True, True)),
+        ({"adv": "", "en_spmode": "0"}, (True, True, True)),
+        ({"adv": "", "en_spmode": "1"}, (True, False, False)),
+        ({"adv": "", "en_spmode": "2"}, (False, True, False)),
+        ({"adv": "", "en_spmode": "4"}, (False, False, True)),
+        ({"adv": "", "en_spmode": "5"}, (True, False, True)),
+        ({"adv": "", "en_spmode": "7"}, (True, True, True)),
+    ],
+)
+def test_support_special_modes(values, expected):
+    """Test special mode support from en_spmode."""
+    device = DaikinBRP069("127.0.0.1", session=MagicMock())
+    device.values.update(values)
+    assert (
+        device.support_powerful_mode,
+        device.support_econo_mode,
+        device.support_streamer_mode,
+    ) == expected
+
+
+@pytest.mark.parametrize(
     'values, expected',
     [
         ({'cmpfreq': '40'}, True),
