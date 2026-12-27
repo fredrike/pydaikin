@@ -6,6 +6,7 @@ import asyncio
 from dataclasses import dataclass, field
 import json
 import logging
+import re
 from typing import Any, Callable, Dict, List, Optional
 
 from aiohttp import ClientConnectionError, ClientSession
@@ -103,6 +104,7 @@ class DaikinBRP084(Appliance):
         "power": E_1002_PATH + ["e_A002", "p_01"],
         "mode": E_1002_PATH + ["e_3001", "p_01"],
         "indoor_temp": E_1002_PATH + ["e_A00B", "p_01"],
+        "indoor_temp_fine": E_1002_PATH + ["e_A00B", "p_05"],
         "indoor_humidity": E_1002_PATH + ["e_A00B", "p_02"],
         "outdoor_temp": [
             "/dsiot/edge/adr_0200.dgc_status",
@@ -589,6 +591,27 @@ class DaikinBRP084(Appliance):
             pass
         return "--"
 
+    def _indoor_temp(self, response: dict) -> str:
+        """Return the indoor temperature, in half degrees where reported.
+
+        e_A00B/p_01 is the whole degree. In the captures seen so far it is
+        e_A00B/p_05 (two bytes, 0.5 °C steps) rounded down. p_05 is used if it
+        agrees with p_01 or if p_01 is null; anything else keeps p_01.
+        """
+        whole = self._safe_hex_temp(
+            response, "indoor_temp", divisor=1, decoder=self.hex_to_temp
+        )
+        try:
+            raw = self.find_value_by_pn(response, *self.get_path("indoor_temp_fine"))
+        except DaikinException:
+            return whole
+        if not isinstance(raw, str) or not re.fullmatch("[0-9A-Fa-f]{4}", raw):
+            return whole
+        fine = self.hex_le_to_temp(raw)
+        if whole == "--" or 0 <= fine - float(whole) < 1:
+            return str(fine)
+        return whole
+
     async def init(self):
         """Initialize the device and fetch initial state."""
         # Only update if values haven't been populated yet (e.g., by factory detection)
@@ -642,9 +665,7 @@ class DaikinBRP084(Appliance):
             # guarded so a missing/null sensor yields '--' rather than crashing.
             self.values['otemp'] = self._safe_hex_temp(response, "outdoor_temp")
 
-            self.values['htemp'] = self._safe_hex_temp(
-                response, "indoor_temp", divisor=1, decoder=self.hex_to_temp
-            )
+            self.values["htemp"] = self._indoor_temp(response)
 
             # Get humidity
             try:

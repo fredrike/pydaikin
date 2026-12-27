@@ -1748,7 +1748,7 @@ async def test_update_status_auto_mode_missing_temp_setpoint(
     assert device.values['stemp'] == '--'
     assert device.values['f_rate'] == 'auto'
     assert device.values['f_dir'] == 'off'
-    assert device.values['htemp'] == '23.0'
+    assert device.values["htemp"] == "23.5"
     assert device.values['hhum'] == '55'
     assert device.values['otemp'] == '--'
     assert device.values['mac'] == '112233445566'
@@ -1917,8 +1917,9 @@ async def test_get_resource_http_error(aresponses, client_session):
         await device._get_resource("")
 
 
-def _indoor_temp_response(pv):
+def _indoor_temp_response(pv, **points):
     """Build a minimal dgc_status response carrying the indoor temperature."""
+    points = [{"pn": pn, "pv": value} for pn, value in {"p_01": pv, **points}.items()]
     return {
         "responses": [
             {
@@ -1931,7 +1932,7 @@ def _indoor_temp_response(pv):
                             "pch": [
                                 {
                                     "pn": "e_A00B",
-                                    "pch": [{"pn": "p_01", "pv": pv}],
+                                    "pch": points,
                                 }
                             ],
                         }
@@ -1940,6 +1941,50 @@ def _indoor_temp_response(pv):
             }
         ]
     }
+
+
+@pytest.mark.parametrize(
+    "response, expected",
+    [
+        # The readings from #197: p_01 is p_05 rounded down
+        (_indoor_temp_response("1D", p_05="3B00"), "29.5"),
+        (_indoor_temp_response("1F", p_05="3E00"), "31.0"),
+        (_indoor_temp_response("1E", p_05="3C00"), "30.0"),
+        (_indoor_temp_response("1D", p_05="3A00"), "29.0"),
+        # p_06 can differ from p_05 (firmware 3.15.0, #156) and is not read
+        (_indoor_temp_response("1C", p_05="3900", p_06="3800"), "28.5"),
+        # p_01 is null on some units while p_05 still reports (#167)
+        (_indoor_temp_response(None, p_05="3B00"), "29.5"),
+        # No p_05: keep the whole degree
+        (_indoor_temp_response("1D"), "29.0"),
+        (_indoor_temp_response("1D", p_05=None), "29.0"),
+        # p_01 is not p_05 rounded down: keep the whole degree
+        (_indoor_temp_response("1D", p_05="0000"), "29.0"),
+        (_indoor_temp_response("1D", p_05="3C00"), "29.0"),
+        (_indoor_temp_response("1D", p_05="3900"), "29.0"),
+        # A malformed p_05 never breaks the p_01 reading
+        (_indoor_temp_response("1D", p_05="ZZZZ"), "29.0"),
+        (_indoor_temp_response("1D", p_05="3B0"), "29.0"),
+        (_indoor_temp_response("1D", p_05=""), "29.0"),
+        (_indoor_temp_response("1D", p_05="3B"), "29.0"),
+        (_indoor_temp_response("1D", p_05="3B0000"), "29.0"),
+        (_indoor_temp_response("1D", p_05="3B  "), "29.0"),
+        (_indoor_temp_response("1D", p_05=123), "29.0"),
+        (_indoor_temp_response(None, p_05="ZZZZ"), "--"),
+        (_indoor_temp_response(None, p_05="3B0"), "--"),
+        (_indoor_temp_response(None, p_05=""), "--"),
+        (_indoor_temp_response(None, p_05="3B"), "--"),
+        (_indoor_temp_response(None, p_05="3B  "), "--"),
+        (_indoor_temp_response(None, p_05=123), "--"),
+        (_indoor_temp_response(None), "--"),
+        (_indoor_temp_response(None, p_05=None), "--"),
+        ({"responses": []}, "--"),
+    ],
+)
+def test_indoor_temp_prefers_half_degrees(response, expected):
+    """Indoor temperature uses e_A00B/p_05 when it agrees with p_01."""
+    device = DaikinBRP084("127.0.0.1", session=MagicMock())
+    assert device._indoor_temp(response) == expected
 
 
 @pytest.mark.parametrize(
