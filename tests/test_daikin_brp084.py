@@ -1919,7 +1919,10 @@ async def test_get_resource_http_error(aresponses, client_session):
 
 def _indoor_temp_response(pv, **points):
     """Build a minimal dgc_status response carrying the indoor temperature."""
-    points = [{"pn": pn, "pv": value} for pn, value in {"p_01": pv, **points}.items()]
+    points = [
+        {"pn": pn, **(value if isinstance(value, dict) else {"pv": value})}
+        for pn, value in {"p_01": pv, **points}.items()
+    ]
     return {
         "responses": [
             {
@@ -1941,6 +1944,9 @@ def _indoor_temp_response(pv, **points):
             }
         ]
     }
+
+
+_P05_MD = {"pt": "b", "st": 245, "mi": "C0FF", "mx": "BF00"}
 
 
 @pytest.mark.parametrize(
@@ -1978,6 +1984,33 @@ def _indoor_temp_response(pv, **points):
         (_indoor_temp_response(None, p_05=123), "--"),
         (_indoor_temp_response(None), "--"),
         (_indoor_temp_response(None, p_05=None), "--"),
+        # p_05 without a pv never breaks the status read
+        (_indoor_temp_response("1D", p_05={}), "29.0"),
+        (_indoor_temp_response(None, p_05={}), "--"),
+        # The device reports the range of p_05 (#197: -32 to 95.5 °C)
+        (_indoor_temp_response(None, p_05={"pv": "3B00", "md": _P05_MD}), "29.5"),
+        (_indoor_temp_response("1D", p_05={"pv": "3B00", "md": _P05_MD}), "29.5"),
+        (_indoor_temp_response(None, p_05={"pv": "C0FF", "md": _P05_MD}), "-32.0"),
+        (_indoor_temp_response(None, p_05={"pv": "BF00", "md": _P05_MD}), "95.5"),
+        (_indoor_temp_response(None, p_05={"pv": "BFFF", "md": _P05_MD}), "--"),
+        (_indoor_temp_response(None, p_05={"pv": "C000", "md": _P05_MD}), "--"),
+        (_indoor_temp_response(None, p_05={"pv": "FF7F", "md": _P05_MD}), "--"),
+        # Contradictory limits (mi above mx) leave no valid range
+        (
+            _indoor_temp_response(
+                "1D", p_05={"pv": "3B00", "md": {"mi": "BF00", "mx": "C0FF"}}
+            ),
+            "29.0",
+        ),
+        (
+            _indoor_temp_response(
+                None, p_05={"pv": "3B00", "md": {"mi": "BF00", "mx": "C0FF"}}
+            ),
+            "--",
+        ),
+        # Unusable range metadata is ignored
+        (_indoor_temp_response(None, p_05={"pv": "3B00", "md": None}), "29.5"),
+        (_indoor_temp_response(None, p_05={"pv": "3B00", "md": {"mi": "ZZ"}}), "29.5"),
         ({"responses": []}, "--"),
     ],
 )

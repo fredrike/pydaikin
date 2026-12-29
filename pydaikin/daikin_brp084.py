@@ -591,23 +591,50 @@ class DaikinBRP084(Appliance):
             pass
         return "--"
 
+    @staticmethod
+    def _find_leaf(response: dict, path: List[str]) -> dict:
+        """Return the node addressed by a full API path, or an empty dict."""
+        nodes = [
+            entry.get("pc")
+            for entry in response.get("responses", [])
+            if entry.get("fr") == path[0]
+        ]
+        node: dict = {}
+        for key in path[1:]:
+            node = next(
+                (n for n in nodes if isinstance(n, dict) and n.get("pn") == key), {}
+            )
+            nodes = node.get("pch") or []
+        return node
+
+    @staticmethod
+    def _is_hex_word(value) -> bool:
+        """Return True for a two-byte hex string such as ``3B00``."""
+        return isinstance(value, str) and bool(re.fullmatch("[0-9A-Fa-f]{4}", value))
+
     def _indoor_temp(self, response: dict) -> str:
         """Return the indoor temperature, in half degrees where reported.
 
         e_A00B/p_01 is the whole degree. In the captures seen so far it is
         e_A00B/p_05 (two bytes, 0.5 °C steps) rounded down. p_05 is used if it
-        agrees with p_01 or if p_01 is null; anything else keeps p_01.
+        agrees with p_01 or if p_01 is null; anything else keeps p_01. A p_05
+        outside the range the device reports for it (md.mi to md.mx) is ignored.
         """
         whole = self._safe_hex_temp(
             response, "indoor_temp", divisor=1, decoder=self.hex_to_temp
         )
-        try:
-            raw = self.find_value_by_pn(response, *self.get_path("indoor_temp_fine"))
-        except DaikinException:
-            return whole
-        if not isinstance(raw, str) or not re.fullmatch("[0-9A-Fa-f]{4}", raw):
+        leaf = self._find_leaf(response, self.get_path("indoor_temp_fine"))
+        raw = leaf.get("pv")
+        if not self._is_hex_word(raw):
             return whole
         fine = self.hex_le_to_temp(raw)
+        limits = leaf.get("md")
+        if isinstance(limits, dict):
+            low, high = limits.get("mi"), limits.get("mx")
+            if self._is_hex_word(low) and fine < self.hex_le_to_temp(low):
+                return whole
+            if self._is_hex_word(high) and fine > self.hex_le_to_temp(high):
+                return whole
         if whole == "--" or 0 <= fine - float(whole) < 1:
             return str(fine)
         return whole
