@@ -95,10 +95,16 @@ def get_devices():
 def get_discovery_info(ip: str) -> Optional[dict]:
     """Best-effort lookup of discovery attributes for a device IP.
 
-    Returns None if discovery fails or the device does not answer.
+    Returns None if discovery fails or the device does not answer
+    unambiguously.
     """
     try:
-        return next(iter(Discovery().poll(ip=ip)), None)
+        host = socket.gethostbyname(ip)
+        # other devices may answer on the shared discovery port as well
+        matches = [
+            device for device in Discovery().poll(ip=host) if device.get("ip") == host
+        ]
+        return matches[0] if len(matches) == 1 else None
     except Exception as err:  # pylint: disable=broad-exception-caught
         _LOGGER.debug("Error looking up device via discovery: %s", err)
         return None

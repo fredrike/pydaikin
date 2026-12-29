@@ -166,6 +166,75 @@ def test_get_discovery_info_swallows_errors(monkeypatch):
     assert get_discovery_info("192.168.127.1") is None
 
 
+def _fake_discovery(monkeypatch, devices):
+    """Let Discovery().poll() return the given records, and record the target."""
+    calls = []
+
+    class FakeDiscovery:
+        def poll(self, ip=None):
+            calls.append(ip)
+            return devices
+
+    monkeypatch.setattr("pydaikin.discovery.Discovery", FakeDiscovery)
+    return calls
+
+
+def test_get_discovery_info_skips_other_hosts(monkeypatch):
+    """A record of another adapter is not returned, even if it comes first."""
+    other = {"ip": "192.168.127.2", "mac": "AABBCCDDEE02", "protocol": "DGC"}
+    device = {"ip": "192.168.127.1", "mac": "AABBCCDDEE01", "ver": "4_2_3"}
+    _fake_discovery(monkeypatch, [other, device])
+
+    assert get_discovery_info("192.168.127.1") == device
+
+
+def test_get_discovery_info_only_other_host_answers(monkeypatch):
+    """Nothing is returned when only another adapter answered."""
+    other = {"ip": "192.168.127.2", "mac": "AABBCCDDEE02", "protocol": "DGC"}
+    _fake_discovery(monkeypatch, [other])
+
+    assert get_discovery_info("192.168.127.1") is None
+
+
+def test_get_discovery_info_ambiguous_host(monkeypatch):
+    """Nothing is returned when two records claim the requested host."""
+    first = {"ip": "192.168.127.1", "mac": "AABBCCDDEE01"}
+    second = {"ip": "192.168.127.1", "mac": "AABBCCDDEE02"}
+    _fake_discovery(monkeypatch, [first, second])
+
+    assert get_discovery_info("192.168.127.1") is None
+
+
+def test_get_discovery_info_resolves_hostname(monkeypatch):
+    """A hostname is resolved, so its record can be matched by address."""
+    device = {"ip": "192.168.127.1", "mac": "AABBCCDDEE01"}
+    calls = _fake_discovery(monkeypatch, [device])
+    monkeypatch.setattr(
+        "pydaikin.discovery.socket.gethostbyname", lambda host: "192.168.127.1"
+    )
+
+    assert get_discovery_info("daikin.example") == device
+    assert calls == ["192.168.127.1"]
+
+
+def test_get_discovery_info_stray_reply_on_socket():
+    """A stray reply on the discovery socket is not mistaken for the target."""
+    sock = _fake_socket()
+    sock.recvfrom.side_effect = [
+        (b"ret=OK,mac=AABBCCDDEE02,name=other,ver=2_6_1", ("192.168.127.2", 30050)),
+        (b"ret=OK,mac=AABBCCDDEE01,name=target,ver=4_2_3", ("192.168.127.1", 30050)),
+        socket.timeout(),
+    ]
+    with patch("socket.socket", return_value=sock):
+        info = get_discovery_info("192.168.127.1")
+
+    assert info["mac"] == "AABBCCDDEE01"
+    assert info["ip"] == "192.168.127.1"
+    sock.sendto.assert_called_once_with(
+        bytes(DISCOVERY_MSG, "UTF-8"), ("192.168.127.1", UDP_DST_PORT)
+    )
+
+
 @pytest.mark.parametrize(
     ("ver", "expected"),
     [
