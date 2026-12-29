@@ -267,8 +267,16 @@ class DaikinBRP069(Appliance):
             self.values.update_by_resource(self.MONITOR_RESOURCE, data)
         return self._monitor_data
 
-    async def _get_resource(self, path: str, params: Optional[dict] = None):
-        """Return the resource, keeping only the decoded get_monitordata fields."""
+    async def _get_resource(
+        self, path: str, params: Optional[dict] = None, *, strict: bool = False
+    ):
+        """Return the resource, keeping only the decoded get_monitordata fields.
+
+        ``strict`` marks a write: sent once, it raises DaikinCommandRejected
+        unless the adapter answers ``ret=OK`` (see _do_get_resource).
+        """
+        if strict:
+            return await self._do_get_resource(path, params or {}, strict=True)
         data = await super()._get_resource(path, params)
         if path != self.MONITOR_RESOURCE:
             return data
@@ -600,13 +608,12 @@ class DaikinBRP069(Appliance):
         """Set holiday mode."""
         value = self.human_to_daikin('en_hol', mode)
         if value in ('0', '1'):
-            self.values["en_hol"] = value
-
             path = 'common/set_holiday'
             params = {"en_hol": value}
 
             _LOGGER.debug("Sending request to %s with params: %s", path, params)
-            await self._get_resource(path, params)
+            await self._get_resource(path, params, strict=True)
+            self.values["en_hol"] = value
 
     async def set_advanced_mode(self, mode, value):
         """Enable or disable advanced modes."""
@@ -621,7 +628,7 @@ class DaikinBRP069(Appliance):
 
             _LOGGER.debug("Sending request to %s with params: %s", path, params)
             # Update the adv value from the response
-            self.values.update(await self._get_resource(path, params))
+            self.values.update(await self._get_resource(path, params, strict=True))
 
     async def set_streamer(self, mode):
         """Enable or disable the streamer."""
@@ -634,7 +641,7 @@ class DaikinBRP069(Appliance):
 
             _LOGGER.debug("Sending request to %s with params: %s", path, params)
             # Update the adv value from the response
-            self.values.update(await self._get_resource(path, params))
+            self.values.update(await self._get_resource(path, params, strict=True))
 
     async def set_zone(self, zone_id, key, value):
         """Set zone status."""
@@ -692,7 +699,7 @@ class DaikinBRP069(Appliance):
     async def set_led(self, led):
         """Switch the status LED of the Wi-Fi adapter ``"on"`` or ``"off"``."""
         value = self.human_to_daikin("led", led)
-        await self._get_resource("common/set_led", {"led": value})
+        await self._get_resource("common/set_led", {"led": value}, strict=True)
         self.values.update_by_resource("common/basic_info", {"led": value})
 
     @property
@@ -758,7 +765,7 @@ class DaikinBRP069(Appliance):
         _LOGGER.debug(
             "Sending request to aircon/set_demand_control with params: %s", params
         )
-        await self._get_resource("aircon/set_demand_control", params)
+        await self._get_resource("aircon/set_demand_control", params, strict=True)
         # The set response only returns ret=OK, so fetch the new state
         path = "aircon/get_demand_control"
         response = await self._get_resource(path)

@@ -78,10 +78,12 @@ class DaikinAirBase(DaikinBRP069):
         if self.values.get("model", None) == "NOTSUPPORT":
             self.values["model"] = "Airbase BRP15B61"
 
-    async def _get_resource(self, path: str, params: Optional[dict] = None):
+    async def _get_resource(
+        self, path: str, params: Optional[dict] = None, *, strict: bool = False
+    ):
         """Make the http request."""
         path = f"skyfi/{path}"
-        return await super()._get_resource(path, params)
+        return await super()._get_resource(path, params, strict=strict)
 
     @property
     def support_away_mode(self):
