@@ -17,6 +17,8 @@ class DaikinAirBase(DaikinBRP069):
     TARGET_TEMPERATURE_STEP = 1.0
     # Some AirBase units report no shum (see DEFAULTS), so don't require it
     CONTROL_KEYS = ("pow", "mode", "stemp")
+    # Whether AirBase reports the BRP069 limit fields is not known
+    TARGET_TEMPERATURE_LIMIT_KEYS = {}
 
     TRANSLATIONS = dict(
         DaikinBRP069.TRANSLATIONS,
