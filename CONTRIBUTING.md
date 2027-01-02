@@ -36,29 +36,30 @@ Please be respectful and considerate in all interactions. We aim to foster an op
 ### Prerequisites
 
 - Python 3.12 or higher
-- pip (Python package installer)
+- [uv](https://docs.astral.sh/uv/getting-started/installation/)
 - Git
 
 ### Install Dependencies
 
 1. **Create and activate a virtual environment**:
    ```bash
-   python -m venv venv
+   uv venv
    source venv/bin/activate  # On Linux/macOS
    # or
-   venv\Scripts\activate  # On Windows
+   uv venv --activate  # On Windows
    ```
 
 2. **Install the package in development mode**:
    ```bash
-   pip install -e .
+   uv pip install -e .
    ```
 
 3. **Install development dependencies**:
    ```bash
-   pip install -r requirements-test.txt
-   pip install ruff pylint
-   ```
+   uv pip install -r requirements-test.txt
+   uv pip install ruff pylint
+1. **Create the virtual environment and install the package with its test dependencies**:
+
 
 ### Setting Up Pre-commit Hooks (Recommended)
 
@@ -66,7 +67,7 @@ Pre-commit hooks automatically check your code before each commit, ensuring code
 
 1. **Install pre-commit**:
    ```bash
-   pip install pre-commit
+   uv pip install pre-commit
    ```
 
 2. **Install the git hooks**:

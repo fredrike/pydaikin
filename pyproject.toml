@@ -17,7 +17,11 @@ classifiers = [
   "Topic :: Software Development :: Libraries :: Application Frameworks",
   "Topic :: Home Automation",
 ]
-dependencies = ['psutil', 'aiohttp', 'urllib3', 'tenacity']
+dependencies = [
+    "psutil",
+    "aiohttp",
+    "tenacity",
+]
 requires-python = ">= 3.12"
 readme = "README.md"
 maintainers = [
@@ -70,9 +74,18 @@ docstring-quotes = "double"
 [tool.ruff.lint.pydocstyle]
 convention = "google"
 
-[tool.bumpversion]
-commit = true
-tag = true
+[tool.mypy]
+explicit_package_bases = true
 
-[[tool.bumpversion.files]]
-filename = "pyproject.toml"
+[dependency-groups]
+dev = [
+    "aresponses==3.0.0",
+    "freezegun==1.5.1",
+    "mypy>=2.5.0",
+    "pre-commit>=4.7.0",
+    "pylint>=4.2.1",
+    "pytest==8.3.2",
+    "pytest-asyncio==0.24.0",
+    "pytest-cov==5.0.0",
+    "types-urllib3>=1.26.25.14",
+]

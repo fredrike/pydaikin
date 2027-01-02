@@ -23,22 +23,41 @@ jobs:
       version: v${{ steps.version.outputs.current-version }}
     steps:
     - uses: actions/checkout@v7
-    - uses: actions/setup-python@v7
-      with:
-        python-version-file: 'pyproject.toml' # Read python version from pyproject.toml
     - name: Configure Git
       run: |
         git config user.name "${{ github.actor }}"
         git config user.email '${{ github.actor }}@users.noreply.github.com'
 
+    - name: Install uv
+      uses: astral-sh/setup-uv@5
+      with:
+        version: ">=v10.4,<v11"
+        enable-cache: true
+        python-version: "3.12"
+        activate-environment: true
     - name: Bump Version
       id: version
-      uses: callowayproject/bump-my-version@master
-      env:
-        BUMPVERSION_TAG: "true"
-      with:
-        args: ${{ inputs.part }}
-        github-token: ${{ github.token }}
+      run: |
+        PREV=$(uv version --short)
+        uv version --bump "${{ inputs.part }}"
+        CURR=$(uv version --short)
+
+        echo "previous-version=$PREV" >> "$GITHUB_OUTPUT"
+        echo "current-version=$CURR" >> "$GITHUB_OUTPUT"
+
+        if [ "$PREV" != "$CURR" ]; then
+          echo "bumped=true" >> "$GITHUB_OUTPUT"
+          uv lock
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add pyproject.toml uv.lock
+          git commit -m "Bump version: $PREV -> $CURR"
+          git tag -a "v$CURR" -m "v$CURR"
+          git push --atomic --follow-tags
+        else
+          echo "bumped=false" >> "$GITHUB_OUTPUT"
+        fi
+
     - name: Check
       if: steps.version.outputs.bumped == 'true'
       run: |
@@ -55,15 +74,18 @@ jobs:
     - uses: actions/checkout@v7
       with:
         ref: ${{ needs.bump_version.outputs.version }}
-    - uses: actions/setup-python@v7
+    - name: Install uv
+      uses: astral-sh/setup-uv@v5
       with:
-        python-version-file: 'pyproject.toml' # Read python version from a file pyproject.toml
+        version: ">=0.14,<0.15"
+        enable-cache: true
+        python-version: "3.12"
+        activate-environment: true
     - name: Install dependencies
-      run: |
-        pip install build --user
+      run: uv sync --locked
     - name: Build a binary wheel and a source tarball
       run: |
-        python3 -m build
+        uv build
     - name: Store the distribution packages
       uses: actions/upload-artifact@v7
       with:
