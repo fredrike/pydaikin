@@ -9,7 +9,6 @@ in the source repository.
 from __future__ import annotations
 
 import argparse
-import copy
 import datetime as dt
 import json
 import os
@@ -21,8 +20,6 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from community_wiki_defaults import INITIAL_CONFIG
-
 ROOT = Path(__file__).resolve().parents[1]
 UNIT_SEPARATOR = "\x1f"
 SCHEMA_VERSION = 1
@@ -33,38 +30,26 @@ GITHUB_API = "https://api.github.com"
 USER_AGENT = "pydaikin-community-monitor/1.0"
 
 
-def default_wiki_data() -> dict[str, Any]:
-    """Return the bootstrap configuration and empty monitoring state."""
-    return {
-        "schema": SCHEMA_VERSION,
-        "config": copy.deepcopy(INITIAL_CONFIG),
-        "state": {"topics": {}, "issues": {}},
-    }
-
-
-def parse_wiki_data(text: str) -> dict[str, Any]:
+def parse_wiki_data(text: str) -> dict[str, Any] | None:
     """Parse the hidden JSON data comment from an existing Wiki page."""
     start = text.find(DATA_COMMENT_START)
     if start == -1:
-        return default_wiki_data()
+        return None
     body_start = text.find("\n", start)
     end = text.find(DATA_COMMENT_END, body_start)
     if body_start == -1 or end == -1:
-        return default_wiki_data()
+        return None
     try:
         data = json.loads(text[body_start + 1 : end])
     except json.JSONDecodeError as exc:
         print(f"WARNING: could not parse Wiki data comment: {exc}", file=sys.stderr)
-        return default_wiki_data()
-    if not isinstance(data, dict):
-        return default_wiki_data()
-    baseline = default_wiki_data()
-    config = dict(baseline["config"])
-    config.update(data.get("config") or {})
-    issues_config = dict(INITIAL_CONFIG.get("issues") or {})
-    issues_config.update(config.get("issues") or {})
-    config["issues"] = issues_config
-    raw_state = data.get("state") or {}
+        return None
+    if not isinstance(data, dict) or data.get("schema") != SCHEMA_VERSION:
+        return None
+    config = data.get("config")
+    raw_state = data.get("state")
+    if not isinstance(config, dict) or not isinstance(raw_state, dict):
+        return None
     return {
         "schema": SCHEMA_VERSION,
         "config": config,
@@ -417,7 +402,7 @@ def render_contributors(platforms: list[dict[str, Any]]) -> list[str]:
     if not platforms:
         lines += [
             "_No platforms are configured yet. Add platform names and source-file paths "
-            "to the Wiki front-matter._",
+            "to the hidden Wiki data block._",
             "",
         ]
         return lines
@@ -728,19 +713,20 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--wiki", default="generated/community-and-maintenance.md")
     parser.add_argument("--output", default=None)
-    parser.add_argument(
-        "--init",
-        action="store_true",
-        help="Ignore existing Wiki data and start from the built-in defaults",
-    )
     parser.add_argument("--github-token", default=None)
     args = parser.parse_args()
 
     wiki_path = ROOT / args.wiki
-    if args.init or not wiki_path.exists():
-        data = default_wiki_data()
-    else:
-        data = parse_wiki_data(wiki_path.read_text(encoding="utf-8"))
+    if not wiki_path.exists():
+        print(f"ERROR: Wiki page not found: {wiki_path}", file=sys.stderr)
+        return 1
+    data = parse_wiki_data(wiki_path.read_text(encoding="utf-8"))
+    if data is None:
+        print(
+            "ERROR: Wiki page has no valid hidden pydaikin-wiki-data block.",
+            file=sys.stderr,
+        )
+        return 1
 
     config = data["config"]
     state = data["state"]

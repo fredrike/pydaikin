@@ -14,8 +14,6 @@ page (`Community-and-Maintenance.md`) with:
 
 - `.github/workflows/update-community-wiki.yml` — scheduled and push-triggered workflow
 - `scripts/generate_community_wiki.py` — standard-library generator
-- `scripts/community_wiki_defaults.py` — bootstrap configuration used only when the Wiki page
-  does not exist yet
 - `generated/community-and-maintenance.md` — local review copy (gitignored; contains the same
   hidden data block)
 
@@ -86,8 +84,8 @@ all topics where @fredrike participated, and the `integration: daikin` label in
 ## Enable and authorize the GitHub Wiki
 
 1. Enable the Wiki for the pydaikin repository.
-2. If the Wiki has never been initialized, create its first page once in GitHub (the workflow also
-   bootstraps `Community-and-Maintenance.md` from the built-in defaults if the page is missing).
+2. The bootstrap `Community-and-Maintenance.md` page (including configuration and monitoring
+   state) has been pushed to the Wiki; the workflow requires this page to exist.
 3. Create a fine-grained personal access token or GitHub App credential that can write to the repository Wiki.
 4. Add it as a repository Actions secret named `WIKI_TOKEN`.
 
@@ -105,11 +103,10 @@ python scripts/generate_community_wiki.py
 ```
 
 No third-party Python packages are required; the script uses the standard library and the local Git
-executable. It reads `generated/community-and-maintenance.md` if present (so state carries over
-between local runs) and overwrites it with the refreshed page. Use `--init` to discard local data
-and restart from the bootstrap defaults. To review a published Wiki page locally, copy
-`Community-and-Maintenance.md` from the Wiki clone to `generated/community-and-maintenance.md`
-before running the script.
+executable. It reads `generated/community-and-maintenance.md` (or the `--wiki` path, so state carries
+over between runs) and overwrites it with the refreshed page. To review a published Wiki page
+locally, copy `Community-and-Maintenance.md` from the Wiki clone to
+`generated/community-and-maintenance.md` before running the script.
 
 ## Workflow behavior
 
