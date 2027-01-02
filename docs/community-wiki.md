@@ -48,7 +48,9 @@ and issue details).
 The workflow reads the existing Wiki page, refreshes the API data, and pushes the updated page back
 to the Wiki. **Nothing is committed to the source repository** — adding topics or changing platform
 mappings is done by editing the hidden JSON block on the Wiki page itself. If a topic or the GitHub
-API cannot be reached, the last saved snapshot is retained and marked stale in the Wiki.
+API cannot be reached, the last saved snapshot is retained and marked stale in the Wiki. If *no*
+forum topic can be refreshed (for example during a Cloudflare challenge), the generator emits a
+warning, skips publishing, and leaves the existing Wiki page untouched.
 
 ### Configuration keys
 
@@ -86,7 +88,8 @@ all topics where @fredrike participated, and the `integration: daikin` label in
 1. Enable the Wiki for the pydaikin repository.
 2. The bootstrap `Community-and-Maintenance.md` page (including configuration and monitoring
    state) has been pushed to the Wiki; the workflow requires this page to exist.
-3. Create a fine-grained personal access token or GitHub App credential that can write to the repository Wiki.
+3. Create a classic personal access token with the `public_repo` scope that can push to the
+   repository Wiki (fine-grained tokens are not reliable for `.wiki.git` pushes).
 4. Add it as a repository Actions secret named `WIKI_TOKEN`.
 
 The built-in `GITHUB_TOKEN` is used for authenticated GitHub Issues search requests. `WIKI_TOKEN`
@@ -115,6 +118,10 @@ locally, copy `Community-and-Maintenance.md` from the Wiki clone to
 - Can be started manually using GitHub Actions → Update community and maintenance Wiki → Run workflow.
 - Publishes only when the Wiki Markdown changes; the generated timestamp is preserved when API
   data is unchanged, so routine runs do not create empty commits.
+- Spaces forum requests and retries transient `403`/`429`/`5xx` errors with backoff, alternating
+  between `/t/{id}.json` and `/t/{id}/1.json`.
+- Skips publishing on a total forum outage (exit code 2) while warning in the Actions log; partial
+  failures keep the last saved snapshot with a per-topic stale marker.
 - Serializes runs to avoid concurrent Wiki updates.
 
 GitHub scheduled workflows can be delayed during periods of high load and should not be treated as

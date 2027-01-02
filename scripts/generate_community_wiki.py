@@ -13,8 +13,10 @@ import datetime as dt
 import json
 import os
 from pathlib import Path
+import random
 import subprocess
 import sys
+import time
 from typing import Any
 import urllib.error
 import urllib.parse
@@ -27,7 +29,11 @@ DATA_COMMENT_START = "<!-- pydaikin-wiki-data"
 DATA_COMMENT_END = "-->"
 FORUM_API = "https://community.home-assistant.io"
 GITHUB_API = "https://api.github.com"
-USER_AGENT = "pydaikin-community-monitor/1.0"
+USER_AGENT = "pydaikin-community-monitor/1.0 (+https://github.com/fredrike/pydaikin)"
+FORUM_REQUEST_DELAY = 0.7
+FORUM_MAX_ATTEMPTS = 3
+FORUM_RETRY_CODES = {403, 429, 500, 502, 503, 504}
+EXIT_FORUM_OUTAGE = 2
 
 
 def parse_wiki_data(text: str) -> dict[str, Any] | None:
@@ -182,9 +188,39 @@ def collect_platforms(config: dict[str, Any]) -> list[dict[str, Any]]:
     return output
 
 
+def warn(message: str) -> None:
+    """Emit a warning visible both locally and in GitHub Actions logs."""
+    prefix = "::warning::" if os.environ.get("GITHUB_ACTIONS") else "WARNING: "
+    print(f"{prefix}{message}", file=sys.stderr)
+
+
+def is_retryable_forum_error(exc: Exception) -> bool:
+    """Return True for transient Discourse HTTP or network failures."""
+    if isinstance(exc, urllib.error.HTTPError):
+        return exc.code in FORUM_RETRY_CODES
+    return isinstance(exc, (urllib.error.URLError, TimeoutError, json.JSONDecodeError))
+
+
 def fetch_topic(topic_id: int) -> dict[str, Any]:
-    """Fetch public Discourse topic metadata as JSON."""
-    return fetch_json(f"{FORUM_API}/t/{topic_id}.json")
+    """Fetch Discourse topic metadata, retrying and alternating JSON endpoints."""
+    urls = (f"{FORUM_API}/t/{topic_id}.json", f"{FORUM_API}/t/{topic_id}/1.json")
+    last_exc: Exception | None = None
+    for attempt in range(FORUM_MAX_ATTEMPTS):
+        try:
+            return fetch_json(urls[attempt % len(urls)])
+        except (
+            urllib.error.HTTPError,
+            urllib.error.URLError,
+            TimeoutError,
+            json.JSONDecodeError,
+        ) as exc:
+            last_exc = exc
+            if not is_retryable_forum_error(exc) or attempt == FORUM_MAX_ATTEMPTS - 1:
+                raise
+            time.sleep(min(2**attempt, 8) + random.uniform(0, 0.5))
+    if last_exc is not None:
+        raise last_exc
+    raise RuntimeError("forum topic fetch failed without an error")
 
 
 def topic_participants(data: dict[str, Any]) -> list[dict[str, Any]]:
@@ -279,7 +315,10 @@ def collect_topics(
     topic_state = dict(state.get("topics", {}))
     successful = 0
 
-    for forum in forums_config.get("forums", []):
+    for index, forum in enumerate(forums_config.get("forums", [])):
+        # Space requests to avoid tripping Cloudflare rate limiting on Discourse.
+        if index:
+            time.sleep(FORUM_REQUEST_DELAY + random.uniform(0, 0.3))
         snapshot, refreshed = topic_snapshot(forum, state)
         topics.append(snapshot)
         if refreshed:
@@ -679,6 +718,37 @@ def render_issues(
     return lines
 
 
+def render_about() -> list[str]:
+    """Render general explanatory text about the Wiki page."""
+    return [
+        "## About this page",
+        "",
+        "This is a community and maintenance overview for `pydaikin`, refreshed daily by "
+        "GitHub Actions and after changes to the source. It brings together:",
+        "",
+        "- **Platform contributors** — non-merge Git commit authors for each Daikin "
+        "platform's implementation files, with a GitHub profile or email contact link.",
+        "- **Forum contributors by platform** — participants in the monitored Home Assistant "
+        "Community topics, mapped to the platforms they discuss.",
+        "- **Home Assistant Community discussions** — activity metadata for each monitored "
+        "topic.",
+        "- **Home Assistant Core Daikin issues** — issues labeled `integration: daikin` in "
+        "`home-assistant/core`, with per-platform reporter statistics.",
+        "",
+        "All configuration (platforms, email to GitHub user mappings, monitored topics and "
+        "issue settings) and the last successful snapshots live in the hidden "
+        "`pydaikin-wiki-data` HTML comment at the top of this page's source. To add or remove "
+        "a topic, or change a platform mapping, edit that JSON block directly on the Wiki — "
+        "no source repository changes are needed.",
+        "",
+        "If a data source is temporarily unavailable, the last saved snapshot is shown with a "
+        "stale marker. When the forum API is completely unreachable, the page is left "
+        "untouched instead of publishing stale data. Statistics reflect commit authorship, "
+        "not PR authorship or review activity.",
+        "",
+    ]
+
+
 def render_page(
     data: dict[str, Any],
     platforms: list[dict[str, Any]],
@@ -694,11 +764,8 @@ def render_page(
         "",
         f"_Generated: {now}_",
         "",
-        "This page is generated automatically from non-merge Git commits, the Home Assistant "
-        "Community Discourse API and GitHub Issues. Configuration and monitoring state are "
-        "stored in a hidden HTML comment at the top of this page.",
-        "",
     ]
+    lines.extend(render_about())
     lines.extend(render_contributors(platforms))
     lines.extend(
         render_forum_contributors(collect_forum_contributors(platforms, topics))
@@ -755,8 +822,26 @@ def main() -> int:
 
     platforms = collect_platforms(data["config"])
     topics, topic_state, successful = collect_topics(data["config"], data["state"])
+    print(f"Refreshed {successful}/{len(topics)} forum topics")
+    stale = len(topics) - successful
+    if stale:
+        warn(
+            f"{stale}/{len(topics)} forum topics are stale; "
+            "showing the last saved snapshots."
+        )
+    if topics and successful == 0:
+        warn(
+            "Skipping Wiki publish: no forum topics could be refreshed. "
+            "The existing Wiki page was left untouched."
+        )
+        return EXIT_FORUM_OUTAGE
+
     issues, issues_refreshed = fetch_issues(
         data["config"]["issues"], data["state"], token
+    )
+    print(
+        f"Tracked {len(issues)} GitHub issues"
+        + ("" if issues_refreshed else " (stale)")
     )
     data["state"] = {
         "topics": topic_state,
@@ -773,11 +858,6 @@ def main() -> int:
     print(f"Generated {output_path}")
     if unchanged:
         print("No changes detected; kept the existing generated timestamp")
-    print(f"Refreshed {successful}/{len(topics)} forum topics")
-    print(
-        f"Tracked {len(issues)} GitHub issues"
-        + ("" if issues_refreshed else " (stale)")
-    )
     return 0
 
 
