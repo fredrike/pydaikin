@@ -68,6 +68,13 @@ def render_hidden_data(data: dict[str, Any]) -> str:
     return f"{DATA_COMMENT_START}\n{body}\n{DATA_COMMENT_END}\n"
 
 
+def without_generated_line(text: str) -> str:
+    """Return a page with the generated timestamp line removed."""
+    return "\n".join(
+        line for line in text.splitlines() if not line.startswith("_Generated: ")
+    )
+
+
 def fetch_json(url: str, headers: dict[str, str] | None = None) -> dict[str, Any]:
     """Fetch a public JSON document over HTTPS."""
     request_headers = {"User-Agent": USER_AGENT, "Accept": "application/json"}
@@ -708,6 +715,17 @@ def render_page(
     return render_hidden_data(data) + "\n" + "\n".join(lines).rstrip() + "\n"
 
 
+def write_page(output_path: Path, content: str, previous_text: str) -> bool:
+    """Write ``content`` unless only the generated timestamp changed."""
+    unchanged = without_generated_line(content) == without_generated_line(previous_text)
+    if unchanged:
+        # Avoid churning the timestamp (and pushing to the Wiki) without data changes.
+        content = previous_text
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    output_path.write_text(content, encoding="utf-8")
+    return unchanged
+
+
 def main() -> int:
     """Generate the Wiki page using the Wiki page itself for config and state."""
     parser = argparse.ArgumentParser()
@@ -720,7 +738,8 @@ def main() -> int:
     if not wiki_path.exists():
         print(f"ERROR: Wiki page not found: {wiki_path}", file=sys.stderr)
         return 1
-    data = parse_wiki_data(wiki_path.read_text(encoding="utf-8"))
+    previous_text = wiki_path.read_text(encoding="utf-8")
+    data = parse_wiki_data(previous_text)
     if data is None:
         print(
             "ERROR: Wiki page has no valid hidden pydaikin-wiki-data block.",
@@ -728,30 +747,32 @@ def main() -> int:
         )
         return 1
 
-    config = data["config"]
-    state = data["state"]
     token = (
         args.github_token
         or os.environ.get("GITHUB_TOKEN")
         or os.environ.get("GH_TOKEN")
     )
 
-    platforms = collect_platforms(config)
-    topics, topic_state, successful = collect_topics(config, state)
-    issues, issues_refreshed = fetch_issues(config["issues"], state, token)
+    platforms = collect_platforms(data["config"])
+    topics, topic_state, successful = collect_topics(data["config"], data["state"])
+    issues, issues_refreshed = fetch_issues(
+        data["config"]["issues"], data["state"], token
+    )
     data["state"] = {
         "topics": topic_state,
         "issues": {str(issue["number"]): issue for issue in issues},
     }
 
     output_path = ROOT / (args.output or args.wiki)
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    output_path.write_text(
+    unchanged = write_page(
+        output_path,
         render_page(data, platforms, topics, issues, issues_refreshed),
-        encoding="utf-8",
+        previous_text,
     )
 
     print(f"Generated {output_path}")
+    if unchanged:
+        print("No changes detected; kept the existing generated timestamp")
     print(f"Refreshed {successful}/{len(topics)} forum topics")
     print(
         f"Tracked {len(issues)} GitHub issues"

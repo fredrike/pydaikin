@@ -113,7 +113,8 @@ locally, copy `Community-and-Maintenance.md` from the Wiki clone to
 - Runs on pushes to `master` that affect source, scripts or the workflow.
 - Runs daily at 03:17 UTC to monitor forum and issue activity.
 - Can be started manually using GitHub Actions → Update community and maintenance Wiki → Run workflow.
-- Publishes only when the Wiki Markdown changes.
+- Publishes only when the Wiki Markdown changes; the generated timestamp is preserved when API
+  data is unchanged, so routine runs do not create empty commits.
 - Serializes runs to avoid concurrent Wiki updates.
 
 GitHub scheduled workflows can be delayed during periods of high load and should not be treated as
