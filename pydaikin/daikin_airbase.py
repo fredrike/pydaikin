@@ -170,25 +170,26 @@ class DaikinAirBase(DaikinBRP069):
 
     async def set(self, settings):
         """Set settings on Daikin device."""
-        await self._update_settings(settings)
+        async with self._control_lock:
+            await self._update_settings(settings)
 
-        self.values.setdefault("f_airside", 0)
+            self.values.setdefault("f_airside", 0)
 
-        path = "aircon/set_control_info"
-        params = {
-            "f_airside": self.values["f_airside"],
-            "f_auto": self.values["f_auto"],
-            "f_dir": self.values["f_dir"],
-            "f_rate": self.values["f_rate"][0],
-            "lpw": "",
-            "mode": self.values["mode"],
-            "pow": self.values["pow"],
-            "shum": self.values["shum"],
-            "stemp": self.values["stemp"],
-        }
+            path = "aircon/set_control_info"
+            params = {
+                "f_airside": self.values["f_airside"],
+                "f_auto": self.values["f_auto"],
+                "f_dir": self.values["f_dir"],
+                "f_rate": self.values["f_rate"][0],
+                "lpw": "",
+                "mode": self.values["mode"],
+                "pow": self.values["pow"],
+                "shum": self.values["shum"],
+                "stemp": self.values["stemp"],
+            }
 
-        _LOGGER.debug("Sending request to %s with params: %s", path, params)
-        await self._get_resource(path, params)
+            _LOGGER.debug("Sending request to %s with params: %s", path, params)
+            await self._get_resource(path, params)
 
     def represent(self, key):
         """Return translated value from key."""
@@ -235,47 +236,48 @@ class DaikinAirBase(DaikinBRP069):
 
     async def set_zone(self, zone_id, key, value):
         """Set zone status."""
-        current_state = await self._get_resource("aircon/get_zone_setting")
-        self.values.update(current_state)
-        if key == "lztemp":
-            mode = self.values["mode"]
+        async with self._control_lock:
+            current_state = await self._get_resource("aircon/get_zone_setting")
+            self.values.update(current_state)
+            if key == "lztemp":
+                mode = self.values["mode"]
 
-            if mode == "3":
-                mode = self.values["operate"]
+                if mode == "3":
+                    mode = self.values["operate"]
 
-            if mode == "1":
-                key = "lztemp_h"
-            elif mode == "2":
-                key = "lztemp_c"
+                if mode == "1":
+                    key = "lztemp_h"
+                elif mode == "2":
+                    key = "lztemp_c"
 
-        if key not in current_state:
-            raise KeyError
+            if key not in current_state:
+                raise KeyError
 
-        current_group = self.represent(key)[1]
-        current_group[zone_id] = value
-        self.values[key] = quote(";".join(current_group)).lower()
+            current_group = self.represent(key)[1]
+            current_group[zone_id] = value
+            self.values[key] = quote(";".join(current_group)).lower()
 
-        path = "aircon/set_zone_setting"
-        params = {
-            "zone_name": current_state["zone_name"],
-            "zone_onoff": self.values["zone_onoff"],
-        }
+            path = "aircon/set_zone_setting"
+            params = {
+                "zone_name": current_state["zone_name"],
+                "zone_onoff": self.values["zone_onoff"],
+            }
 
-        if self.support_zone_temperature:
-            params.update({"lztemp_c": self.values["lztemp_c"]})
-            params.update({"lztemp_h": self.values["lztemp_h"]})
+            if self.support_zone_temperature:
+                params.update({"lztemp_c": self.values["lztemp_c"]})
+                params.update({"lztemp_h": self.values["lztemp_h"]})
 
-        # Zone Name requires %20 encoding which is not handled well
-        # within yarl resulting in '%20' being encoded again to '%2520'
-        # For detailed info before changing query string to pparam
-        # refer to: https://github.com/fredrike/pydaikin/pull/11
+            # Zone Name requires %20 encoding which is not handled well
+            # within yarl resulting in '%20' being encoded again to '%2520'
+            # For detailed info before changing query string to pparam
+            # refer to: https://github.com/fredrike/pydaikin/pull/11
 
-        # # Convert params dictionary to query string format
-        params_str = "&".join(f"{k}={v}" for k, v in params.items())
-        path = f"{path}?{params_str}"  # Append params as query string to path
+            # # Convert params dictionary to query string format
+            params_str = "&".join(f"{k}={v}" for k, v in params.items())
+            path = f"{path}?{params_str}"  # Append params as query string to path
 
-        _LOGGER.debug(
-            "Updating ['aircon/set_zone_setting']: %s",
-            ",".join(f"{k}={unquote(v)}" for k, v in params.items()),
-        )
-        await self._get_resource(path)
+            _LOGGER.debug(
+                "Updating ['aircon/set_zone_setting']: %s",
+                ",".join(f"{k}={unquote(v)}" for k, v in params.items()),
+            )
+            await self._get_resource(path)

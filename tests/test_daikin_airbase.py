@@ -1,7 +1,9 @@
 """Verify that init() calls the expected set of endpoints for each Daikin device."""
 
+import asyncio
 from unittest.mock import MagicMock
 
+from aiohttp import web
 import pytest
 
 from pydaikin.daikin_airbase import DaikinAirBase
@@ -388,3 +390,46 @@ async def test_set_zone_unknown_key_raises(aresponses, client_session):
     with pytest.raises(KeyError):
         await device.set_zone(0, "lztemp", "26")
     aresponses.assert_all_requests_matched()
+
+
+@pytest.mark.asyncio
+async def test_concurrent_set_zone_preserves_both_zones(aresponses, client_session):
+    """Concurrent zone changes are serialised so neither is lost."""
+    zone_onoff = "0;0"
+    writes = []
+
+    async def get_zone_setting(_request):
+        return web.Response(
+            text=(f"ret=OK,zone_name=Zone%201;Zone%202,zone_onoff={zone_onoff}")
+        )
+
+    async def set_zone_setting(request):
+        nonlocal zone_onoff
+        zone_onoff = request.query["zone_onoff"]
+        writes.append(zone_onoff)
+        return web.Response(text="ret=OK")
+
+    aresponses.add(
+        path_pattern="/skyfi/aircon/get_zone_setting",
+        method_pattern="GET",
+        response=get_zone_setting,
+        repeat=2,
+    )
+    aresponses.add(
+        path_pattern="/skyfi/aircon/set_zone_setting",
+        method_pattern="GET",
+        response=set_zone_setting,
+        repeat=2,
+    )
+
+    device = DaikinAirBase("ip", session=client_session)
+
+    await asyncio.gather(
+        device.set_zone(0, "zone_onoff", "1"),
+        device.set_zone(1, "zone_onoff", "1"),
+    )
+
+    aresponses.assert_all_requests_matched()
+    aresponses.assert_no_unused_routes()
+    assert writes == ["1;0", "1;1"]
+    assert zone_onoff == "1;1"
