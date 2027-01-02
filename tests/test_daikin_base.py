@@ -812,3 +812,48 @@ async def test_update_status_raises_the_failure_not_cancelled_error():
 
     with pytest.raises(ClientConnectionError):
         await device.update_status(["slow", "fails"])
+
+
+@pytest.mark.parametrize(
+    "values, expected",
+    [
+        ({"err": "10000"}, True),
+        ({"err": "0"}, False),
+        ({"err": "1"}, False),
+        ({"err": ""}, False),
+        ({}, False),
+    ],
+)
+def test_mode_conflict(values, expected):
+    """Test mode_conflict property against reported error codes."""
+    device = DaikinBRP069("127.0.0.1", session=MagicMock())
+    device.values.update(values)
+    assert device.mode_conflict is expected
+
+
+@pytest.mark.asyncio
+async def test_mode_conflict_from_sensor_info(aresponses, client_session):
+    """Test mode_conflict updates from mocked get_sensor_info responses."""
+    device = DaikinBRP069("127.0.0.1", session=client_session)
+
+    aresponses.add(
+        path_pattern="/aircon/get_sensor_info",
+        response="ret=OK,htemp=25.0,hhum=-,otemp=15.0,err=10000,cmpfreq=15",
+    )
+    aresponses.add(
+        path_pattern="/aircon/get_control_info",
+        response="ret=OK,pow=1,mode=4,adv=,stemp=21.0,shum=0,f_rate=A,f_dir=0",
+    )
+    await device.update_status()
+    assert device.mode_conflict is True
+
+    # Reading mode_conflict marks get_sensor_info for refresh on the next poll
+    aresponses.add(
+        path_pattern="/aircon/get_sensor_info",
+        response="ret=OK,htemp=25.0,hhum=-,otemp=15.0,err=0,cmpfreq=0",
+    )
+    await device.update_status()
+    assert device.mode_conflict is False
+
+    aresponses.assert_all_requests_matched()
+    aresponses.assert_no_unused_routes()

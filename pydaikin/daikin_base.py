@@ -669,6 +669,11 @@ class Appliance(DaikinPowerMixin):
         return self._parse_number('cmpfreq')
 
     @property
+    def mode_conflict(self) -> bool:
+        """Return True if the unit is in standby due to a multi-split mode conflict."""
+        return self.values.get("err") == "10000"
+
+    @property
     def filter_dirty(self) -> Optional[float]:
         """Return current status of the filter."""
         return self._parse_number('filter_sign_info')
