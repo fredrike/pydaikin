@@ -1109,7 +1109,6 @@ source = { editable = "." }
 dependencies = [
     { name = "aiohttp" },
     { name = "psutil" },
-    { name = "pytest" },
     { name = "tenacity" },
 ]
 
@@ -1130,7 +1129,6 @@ dev = [
 requires-dist = [
     { name = "aiohttp" },
     { name = "psutil" },
-    { name = "pytest", specifier = ">=8.3.2" },
     { name = "tenacity" },
 ]
 
