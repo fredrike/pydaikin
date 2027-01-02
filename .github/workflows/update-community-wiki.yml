@@ -51,13 +51,26 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          set -euo pipefail
+          set +e
           python scripts/generate_community_wiki.py \
             --wiki wiki/Community-and-Maintenance.md \
             --output wiki/Community-and-Maintenance.md
+          status=$?
+          set -e
+          if [ "$status" -eq 2 ]; then
+            echo "SKIP_PUBLISH=true" >> "$GITHUB_ENV"
+          elif [ "$status" -ne 0 ]; then
+            exit "$status"
+          fi
 
       - name: Publish Wiki page
         run: |
           set -euo pipefail
+          if [ "${SKIP_PUBLISH:-false}" = "true" ]; then
+            echo "Wiki publish skipped because no forum topics could be refreshed."
+            exit 0
+          fi
           cd wiki
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
