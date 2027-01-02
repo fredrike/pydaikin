@@ -3,15 +3,17 @@
 This repository includes a GitHub Actions workflow that generates a GitHub Wiki
 page (`Community-and-Maintenance.md`) with:
 
-1. Contributors for each configured Daikin platform, based on Git history of its source files.
-2. Activity metadata for selected Home Assistant Community forum topics.
+1. Contributors for each configured Daikin platform, based on Git history of its source files, with
+   contact links (GitHub profile or email).
+2. Forum participants per platform and activity metadata for selected Home Assistant Community
+   forum topics.
 
 ## Files
 
 - `.github/workflows/update-community-wiki.yml` — scheduled and push-triggered workflow
 - `scripts/generate_community_wiki.py` — standard-library generator
-- `config/platforms.json` — platform names, source files and optional email-to-GitHub mapping
-- `config/forums.json` — monitored Discourse topics
+- `config/platforms.json` — platform names, source files and email-to-GitHub user mapping
+- `config/forums.json` — monitored Discourse topics and their platform mapping
 - `generated/forum-state.json` — last successful topic snapshot (committed so subsequent runs detect changes)
 - `generated/.gitkeep` — keeps the generated directory in the repository
 
@@ -39,8 +41,10 @@ Edit `config/platforms.json` to list the actual platform implementation paths, f
 ```
 
 - A platform can contain multiple files; a file can be listed under more than one platform.
-- `git log --follow` follows file renames and excludes merge commits.
-- GitHub usernames are optional; commit author email addresses are never published in the Wiki.
+- `git log --follow` follows file renames and excludes merge commits and bot accounts.
+- `github_users` maps commit author emails to GitHub user IDs; the Wiki shows a GitHub profile link
+  when mapped, or a `mailto:` link to the commit author email otherwise, so contributors can be
+  contacted.
 - Statistics reflect commit authorship, not PR authorship or review activity. Squash merges may
   therefore attribute work to the person who created the squash commit.
 - Commit hashes are deduplicated across the configured files within each platform.
@@ -57,10 +61,15 @@ Edit `config/platforms.json` to list the actual platform implementation paths, f
 - Daikin app controller firmware update from 1.19.0 to 2.8.0, now it is broken! (606408)
 - Support for Daikin AirBase units (102622)
 
+Each topic lists the platform names from `config/platforms.json` it relates to, so the generated
+page includes a "Forum contributors by platform" statistics table (forum user, post count and number
+of topics) alongside the Git contributor tables.
+
 `start_post` is the baseline used when no state exists yet (set to `0` so all existing posts count
 as new on the first run). Subsequent runs compare the latest post number with the value stored in
-`generated/forum-state.json`. If a topic cannot be reached, the last saved snapshot is retained and
-marked stale in the Wiki.
+`generated/forum-state.json`, which also stores participant counts so forum statistics survive a
+failed refresh. If a topic cannot be reached, the last saved snapshot is retained and marked stale
+in the Wiki.
 
 ## Enable and authorize the GitHub Wiki
 

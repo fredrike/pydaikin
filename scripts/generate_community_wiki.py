@@ -87,6 +87,8 @@ def collect_platforms(config: dict[str, Any]) -> list[dict[str, Any]]:
                     file=sys.stderr,
                 )
             for record in git_authors(relative_path):
+                if "[bot]" in record["email"]:
+                    continue
                 # A commit touching multiple files in this platform counts once.
                 if record["hash"] in seen_commits:
                     continue
@@ -140,6 +142,18 @@ def fetch_topic(topic_id: int) -> dict[str, Any]:
         return json.loads(response.read().decode("utf-8"))
 
 
+def topic_participants(data: dict[str, Any]) -> list[dict[str, Any]]:
+    """Extract participant usernames and post counts from a Discourse payload."""
+    return [
+        {
+            "username": str(user["username"]),
+            "posts": int(user.get("post_count", 0)),
+        }
+        for user in data.get("details", {}).get("participants", [])
+        if user.get("username")
+    ]
+
+
 def topic_snapshot(
     config: dict[str, Any], previous: dict[str, Any]
 ) -> tuple[dict[str, Any], bool]:
@@ -166,6 +180,8 @@ def topic_snapshot(
             "name": config["name"],
             "url": canonical_url,
             "category": config.get("category", ""),
+            "platforms": config.get("platforms", []),
+            "participants": topic_participants(data),
             "title": data.get("title") or config["name"],
             "posts_count": posts_count,
             "reply_count": int(data.get("reply_count") or max(posts_count - 1, 0)),
@@ -190,6 +206,7 @@ def topic_snapshot(
         )
         if old:
             snapshot = dict(old)
+            snapshot["platforms"] = config.get("platforms", old.get("platforms", []))
             snapshot["status"] = f"stale: {exc}"
             snapshot["new_posts"] = 0
             snapshot["previous_last_post_number"] = previous_last
@@ -200,6 +217,8 @@ def topic_snapshot(
                 "name": config["name"],
                 "url": config["url"],
                 "category": config.get("category", ""),
+                "platforms": config.get("platforms", []),
+                "participants": [],
                 "status": f"unavailable: {exc}",
                 "new_posts": 0,
             },
@@ -233,16 +252,22 @@ def render_contributors(platforms: list[dict[str, Any]]) -> list[str]:
             lines += ["_No non-merge commits found for the configured files._", ""]
             continue
         lines += [
-            "| Contributor | Commits | Last contribution |",
-            "|---|---:|---|",
+            "| Contributor | Contact | Commits | Last contribution |",
+            "|---|---|---:|---|",
         ]
         for contributor in contributors:
             name = contributor["name"].replace("|", r"\|")
             if contributor.get("github"):
                 username = contributor["github"]
-                name = f"[{name}](https://github.com/{username})"
+                label = f"@{username}".replace("[", r"\[").replace("]", r"\]")
+                contact = f"[{label}](https://github.com/{username})"
+            elif contributor.get("email"):
+                email = contributor["email"]
+                contact = f"[{email}](mailto:{email})"
+            else:
+                contact = "—"
             lines.append(
-                f"| {name} | {contributor['commits']} | "
+                f"| {name} | {contact} | {contributor['commits']} | "
                 f"{contributor['last_contribution'][:10]} |"
             )
         lines.append("")
@@ -289,6 +314,72 @@ def render_forums(topics: list[dict[str, Any]]) -> list[str]:
     return lines
 
 
+def collect_forum_contributors(
+    platforms: list[dict[str, Any]], topics: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """Aggregate forum participants per platform from monitored topics."""
+    platform_names = [platform["name"] for platform in platforms]
+    mapped: dict[str, dict[str, dict[str, Any]]] = {name: {} for name in platform_names}
+
+    for topic in topics:
+        for platform_name in topic.get("platforms", []):
+            if platform_name not in mapped:
+                continue
+            for participant in topic.get("participants", []):
+                username = participant["username"]
+                user = mapped[platform_name].setdefault(
+                    username, {"username": username, "posts": 0, "topics": set()}
+                )
+                user["posts"] += int(participant.get("posts", 0))
+                user["topics"].add(topic["topic_id"])
+
+    output = []
+    for name in platform_names:
+        users = sorted(
+            mapped[name].values(),
+            key=lambda user: (-user["posts"], user["username"].casefold()),
+        )
+        if users:
+            output.append(
+                {
+                    "name": name,
+                    "users": [
+                        {
+                            "username": user["username"],
+                            "posts": user["posts"],
+                            "topics": len(user["topics"]),
+                        }
+                        for user in users
+                    ],
+                }
+            )
+    return output
+
+
+def render_forum_contributors(platforms: list[dict[str, Any]]) -> list[str]:
+    """Render per-platform forum participant statistics tables."""
+    lines = ["## Forum contributors by platform", ""]
+    if not platforms:
+        lines += ["_No forum topics are mapped to platforms yet._", ""]
+        return lines
+
+    for platform in platforms:
+        lines += [
+            f"### {platform['name']}",
+            "",
+            "| Forum user | Posts | Topics |",
+            "|---|---:|---:|",
+        ]
+        for user in platform["users"]:
+            username = user["username"].replace("|", r"\|")
+            lines.append(
+                f"| [@{username}](https://community.home-assistant.io/u/{username}) "
+                f"| {user['posts']} | {user['topics']} |"
+            )
+        lines.append("")
+    return lines
+
+
 def collect_topics(
     forums_config: dict[str, Any], state: dict[str, Any]
 ) -> tuple[list[dict[str, Any]], dict[str, Any], int]:
@@ -309,6 +400,8 @@ def collect_topics(
                     "name",
                     "url",
                     "category",
+                    "platforms",
+                    "participants",
                     "title",
                     "posts_count",
                     "reply_count",
@@ -335,6 +428,9 @@ def render_page(platforms: list[dict[str, Any]], topics: list[dict[str, Any]]) -
         "",
     ]
     lines.extend(render_contributors(platforms))
+    lines.extend(
+        render_forum_contributors(collect_forum_contributors(platforms, topics))
+    )
     lines.extend(render_forums(topics))
     return "\n".join(lines).rstrip() + "\n"
 
