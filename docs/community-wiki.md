@@ -86,7 +86,8 @@ all topics where @fredrike participated, and the `integration: daikin` label in
 ## Enable and authorize the GitHub Wiki
 
 1. Enable the Wiki for the pydaikin repository.
-2. If the Wiki has never been initialized, create its first page once in GitHub.
+2. If the Wiki has never been initialized, create its first page once in GitHub (the workflow also
+   bootstraps `Community-and-Maintenance.md` from the built-in defaults if the page is missing).
 3. Create a fine-grained personal access token or GitHub App credential that can write to the repository Wiki.
 4. Add it as a repository Actions secret named `WIKI_TOKEN`.
 
