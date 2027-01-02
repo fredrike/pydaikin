@@ -36,7 +36,7 @@ Please be respectful and considerate in all interactions. We aim to foster an op
 ### Prerequisites
 
 - Python 3.12 or higher
-- [uv](https://docs.astral.sh/uv/getting-started/installation/) 
+- [uv](https://docs.astral.sh/uv/getting-started/installation/)
 - Git
 
 ### Install Dependencies
@@ -59,7 +59,7 @@ Please be respectful and considerate in all interactions. We aim to foster an op
    uv pip install -r requirements-test.txt
    uv pip install ruff pylint
 1. **Create the virtual environment and install the package with its test dependencies**:
-   
+
 
 ### Setting Up Pre-commit Hooks (Recommended)
 
