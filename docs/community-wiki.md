@@ -57,10 +57,10 @@ Edit `config/platforms.json` to list the actual platform implementation paths, f
 - Daikin app controller firmware update from 1.19.0 to 2.8.0, now it is broken! (606408)
 - Support for Daikin AirBase units (102622)
 
-`start_post` is the baseline used on the first run; it is set to each topic's current
-`highest_post_number` so only new posts are reported. Subsequent runs compare the latest post number
-with the value stored in `generated/forum-state.json`. If a topic cannot be reached, the last saved
-snapshot is retained and marked stale in the Wiki.
+`start_post` is the baseline used when no state exists yet (set to `0` so all existing posts count
+as new on the first run). Subsequent runs compare the latest post number with the value stored in
+`generated/forum-state.json`. If a topic cannot be reached, the last saved snapshot is retained and
+marked stale in the Wiki.
 
 ## Enable and authorize the GitHub Wiki
 
