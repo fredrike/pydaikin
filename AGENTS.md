@@ -4,7 +4,7 @@
 pydaikin is a Python (>=3.12) library for interfacing with Daikin HVAC appliances.
 
 ## Dependencies
-- Core: `psutil`, `aiohttp`, `urllib3`, `tenacity`
+- Core: `psutil`, `aiohttp`, `tenacity`
 - Avoid adding new dependencies without discussion.
 
 ## Setup
@@ -13,7 +13,6 @@ pydaikin is a Python (>=3.12) library for interfacing with Daikin HVAC appliance
   - `uv venv`
   - `source .venv/bin/activate` (or `.venv\Scripts\activate` on Windows)
 - Install the package in editable mode:
-  - `uv pip install --upgrade pip`
   - `uv pip install -e .`
 
 ## Code quality (pre-commit)

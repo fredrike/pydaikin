@@ -21,7 +21,6 @@ dependencies = [
     "psutil",
     "aiohttp",
     "tenacity",
-    "pytest>=8.3.2",
 ]
 requires-python = ">= 3.12"
 readme = "README.md"
