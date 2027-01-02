@@ -33,12 +33,27 @@ jobs:
 
     - name: Bump Version
       id: version
-      uses: callowayproject/bump-my-version@master
-      env:
-        BUMPVERSION_TAG: "true"
-      with:
-        args: ${{ inputs.part }}
-        github-token: ${{ github.token }}
+      run: |
+        PREV=$(uv version --short)
+        uv version --bump "${{ inputs.part }}"
+        CURR=$(uv version --short)
+
+        echo "previous-version=$PREV" >> "$GITHUB_OUTPUT"
+        echo "current-version=$CURR" >> "$GITHUB_OUTPUT"
+
+        if [ "$PREV" != "$CURR" ]; then
+          echo "bumped=true" >> "$GITHUB_OUTPUT"
+          uv lock
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add pyproject.toml uv.lock
+          git commit -m "Bump version: $PREV -> $CURR"
+          git tag "v$CURR"
+          git push --follow-tags
+        else
+          echo "bumped=false" >> "$GITHUB_OUTPUT"
+        fi
+
     - name: Check
       if: steps.version.outputs.bumped == 'true'
       run: |
