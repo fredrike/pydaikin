@@ -37,7 +37,7 @@
 <!-- For new Python files or significant refactoring -->
 
 - [ ] If this PR adds new Python files, I've used double quotes (`"`) for strings following Python conventions
-  
+
 > **Note:** An automated check will highlight single quotes in new code. We're planning to migrate to standard string normalization in the future. New code should prefer double quotes (`"`) over single quotes (`'`) to ease this transition.
 
 ## Documentation

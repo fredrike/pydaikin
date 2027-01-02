@@ -1,19 +1,39 @@
 default_language_version:
-    python: python3.12
+  python: python3.12
+
 repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: trailing-whitespace
+      - id: end-of-file-fixer
+      - id: check-yaml
+      - id: check-toml
+      - id: check-merge-conflict
+      - id: debug-statements
+
   - repo: https://github.com/astral-sh/ruff-pre-commit
     rev: v0.17.8
     hooks:
-      - id: ruff
+      - id: ruff-check
         args: [--fix]
       - id: ruff-format
-  - repo: https://github.com/pycqa/pylint
-    rev: v4.2.1
+
+  - repo: local
     hooks:
       - id: pylint
-        additional_dependencies:
-        - aiohttp==3.7.3
-        - psutil==7.2.2
-        - urllib3==1.26.3
-        - tenacity==8.2.3
-        exclude: 'tests/'
+        name: pylint
+        entry: uv run --frozen pylint
+        language: system
+        types: [python]
+        exclude: '^(tests|bin)/'
+        require_serial: true
+
+      - id: mypy
+        name: mypy
+        entry: uv run --frozen mypy
+        language: system
+        types: [python]
+        exclude: '^(tests|bin)/'
+        require_serial: true
+        stages: [manual]

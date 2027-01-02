@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.12", "3.13"]
+        python-version: ["3.12", "3.13", "3.14", "3.15", "3.16"]
 
     steps:
       - uses: actions/checkout@v7
@@ -24,16 +24,28 @@ jobs:
           enable-cache: true
 
 
-      - name: Run pre-commit hooks
+      - name: Install dependencies
+        run: uv sync --locked --all-extras --dev
+
+      - name: Cache pre-commit environments
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/pre-commit
+          key: pre-commit-${{ runner.os }}-${{ hashFiles('.pre-commit-config.yaml') }}
+
+      - name: Run pre-commit
         # Hooks are pinned to Python 3.12 in .pre-commit-config.yaml, so they
         # only need to run once instead of in every matrix job.
         if: matrix.python-version == '3.12'
-        run: >
-          uv run --with pre-commit pre-commit run --all
+        run: uv run --frozen pre-commit run --all-files --show-diff-on-failure
 
-      - name: Test with pytest
+
+      - name: Install dependencies
+        run: uv sync --locked --all-extras --dev
+
+      - name: Run pytest
         run: >
-          uv run --dev pytest tests
+          uv run --frozen pytest tests
           --log-cli-level=DEBUG
           --cov=pydaikin
           --cov-report=xml

@@ -18,10 +18,10 @@ jobs:
         with:
           enable-cache: true
           python-version: "3.12"
-      
+
       - name: Install ruff
         run: uv pip install ruff
-      
+
       - name: Get changed Python files
         id: changed-files
         run: |
@@ -35,13 +35,13 @@ jobs:
             echo "Changed Python files: $CHANGED_FILES"
             echo "files=$CHANGED_FILES" >> $GITHUB_OUTPUT
           fi
-      
+
       - name: Check for single quotes in changed files
         if: steps.changed-files.outputs.files != ''
         run: |
           echo "Checking for single quotes in changed files..."
           echo ""
-          
+
           # Run ruff with Q (flake8-quotes) rules on changed files
           # Q000: Single quotes found but double quotes preferred
           if ruff check --select Q --output-format=concise ${{ steps.changed-files.outputs.files }}; then
