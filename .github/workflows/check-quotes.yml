@@ -14,8 +14,9 @@ jobs:
           fetch-depth: 0  # Need full history to compare with base branch
 
       - name: Install uv
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        uses: astral-sh/setup-uv@v5
         with:
+          version: ">=0.14,<0.15"
           enable-cache: true
           python-version: "3.12"
           activate-environment: true
