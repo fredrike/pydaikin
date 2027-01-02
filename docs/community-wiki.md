@@ -5,71 +5,83 @@ page (`Community-and-Maintenance.md`) with:
 
 1. Contributors for each configured Daikin platform, based on Git history of its source files, with
    contact links (GitHub profile or email).
-2. Forum participants per platform and activity metadata for selected Home Assistant Community
-   forum topics.
+2. Forum participants per platform and activity metadata for Daikin topics on the Home Assistant
+   Community forum.
+3. Daikin-labeled issues in `home-assistant/core`, with issue reporters and comment counts per
+   platform.
 
 ## Files
 
 - `.github/workflows/update-community-wiki.yml` — scheduled and push-triggered workflow
 - `scripts/generate_community_wiki.py` — standard-library generator
-- `config/platforms.json` — platform names, source files and email-to-GitHub user mapping
-- `config/forums.json` — monitored Discourse topics and their platform mapping
-- `generated/forum-state.json` — last successful topic snapshot (committed so subsequent runs detect changes)
-- `generated/.gitkeep` — keeps the generated directory in the repository
+- `scripts/community_wiki_defaults.py` — bootstrap configuration used only when the Wiki page
+  does not exist yet
+- `generated/community-and-maintenance.md` — local review copy (gitignored; contains the same
+  hidden data block)
 
 None of these files are part of the installed `pydaikin` package or wheel.
 
-## Configure platform-to-file mapping
+## Hidden Wiki data is the source of truth
 
-Edit `config/platforms.json` to list the actual platform implementation paths, for example:
+The generated Wiki page starts with a hidden HTML comment containing JSON:
 
-```json
+```markdown
+<!-- pydaikin-wiki-data
 {
-  "github_users": {
-    "contributor@example.com": "github-username"
-  },
-  "platforms": [
-    {
-      "name": "Platform display name",
-      "files": [
-        "pydaikin/path/to/platform_module.py",
-        "pydaikin/path/to/platform_helpers.py"
-      ]
-    }
-  ]
+  "schema": 1,
+  "config": { ... },
+  "state": { "topics": { ... }, "issues": { ... } }
 }
+-->
+
+# PyDaikin – Community and Maintenance
+...
 ```
 
-- A platform can contain multiple files; a file can be listed under more than one platform.
-- `git log --follow` follows file renames and excludes merge commits and bot accounts.
-- `github_users` maps commit author emails to GitHub user IDs; the Wiki shows a GitHub profile link
-  when mapped, or a `mailto:` link to the commit author email otherwise, so contributors can be
-  contacted.
-- Statistics reflect commit authorship, not PR authorship or review activity. Squash merges may
-  therefore attribute work to the person who created the squash commit.
-- Commit hashes are deduplicated across the configured files within each platform.
+An HTML comment is used rather than YAML front-matter because GitHub renders YAML front-matter on
+Wiki pages as a visible table, while HTML comments are hidden when the page is rendered and remain
+intact in the raw Wiki Markdown. The comment is public in the page source, so never put secrets in
+it.
 
-## Forum configuration
+`config` defines platforms, commit email to GitHub user mappings, monitored forum topics and GitHub
+issue settings; `state` holds the last successful snapshots (latest post numbers, forum participants
+and issue details).
 
-`config/forums.json` monitors seven Daikin topics on the Home Assistant Community forum:
+The workflow reads the existing Wiki page, refreshes the API data, and pushes the updated page back
+to the Wiki. **Nothing is committed to the source repository** — adding topics or changing platform
+mappings is done by editing the hidden JSON block on the Wiki page itself. If a topic or the GitHub
+API cannot be reached, the last saved snapshot is retained and marked stale in the Wiki.
 
-- BRP069C4x wifi adapter and local api (945782)
-- Daikin AC Integration BRP069C4x (270936)
-- BRP084C44 Wifi Controller - what do we know about integration? (607121)
-- 2026.9 version and daikin integration issue (1023772)
-- Daikin airbase - testing new version of pydaikin (584104)
-- Daikin app controller firmware update from 1.19.0 to 2.8.0, now it is broken! (606408)
-- Support for Daikin AirBase units (102622)
+### Configuration keys
 
-Each topic lists the platform names from `config/platforms.json` it relates to, so the generated
-page includes a "Forum contributors by platform" statistics table (forum user, post count and number
-of topics) alongside the Git contributor tables.
+- `github_users`: maps commit author email addresses to GitHub user IDs. The Wiki shows a GitHub
+  profile link when mapped, or a `mailto:` link to the commit author email otherwise, so
+  contributors can be contacted.
+- `platforms`: platform display names and their implementation files. A platform can contain
+  multiple files; a file can be listed under more than one platform.
+- `forums`: topic `name`, `topic_id`, canonical `url`, `start_post`, `category` and related
+  `platforms` (referencing names from `platforms`). `start_post` is the baseline used when no state
+  exists yet (`0` counts all existing posts as new on the first run); subsequent runs use the
+  `last_post_number` stored in `state.topics`.
+- `issues`: `repository`, `label`, `max_issues`, `open_limit`, `recent_closed_limit` and
+  `platform_keywords` used to classify issue titles into platforms.
 
-`start_post` is the baseline used when no state exists yet (set to `0` so all existing posts count
-as new on the first run). Subsequent runs compare the latest post number with the value stored in
-`generated/forum-state.json`, which also stores participant counts so forum statistics survive a
-failed refresh. If a topic cannot be reached, the last saved snapshot is retained and marked stale
-in the Wiki.
+Statistics reflect commit authorship, not PR authorship or review activity. Squash merges may
+therefore attribute work to the person who created the squash commit. `git log --follow` follows
+file renames and excludes merge commits and bot accounts; commit hashes are deduplicated across
+the configured files within each platform.
+
+## Monitored sources
+
+The bootstrap configuration monitors 30 Daikin-related Home Assistant Community topics, including
+all topics where @fredrike participated, and the `integration: daikin` label in
+`home-assistant/core` (via the GitHub Issues search API). The generated page includes:
+
+- Git contributor tables per platform with contact links.
+- "Forum contributors by platform": forum user, post count and number of topics.
+- "Home Assistant Community discussions": activity metadata for each monitored topic.
+- "Home Assistant Core Daikin issues": open issues, recently updated closed issues and
+  "Issue reporters by platform" (GitHub user, issues, comments, last report).
 
 ## Enable and authorize the GitHub Wiki
 
@@ -78,9 +90,8 @@ in the Wiki.
 3. Create a fine-grained personal access token or GitHub App credential that can write to the repository Wiki.
 4. Add it as a repository Actions secret named `WIKI_TOKEN`.
 
-The workflow uses the built-in `GITHUB_TOKEN` to commit `generated/forum-state.json` to the source
-repository. `WIKI_TOKEN` is used only to push the generated Wiki page to the separate `.wiki.git`
-repository.
+The built-in `GITHUB_TOKEN` is used for authenticated GitHub Issues search requests. `WIKI_TOKEN`
+is used to clone and push the separate `.wiki.git` repository.
 
 The workflow assumes the default branch is named `master`.
 
@@ -93,16 +104,19 @@ python scripts/generate_community_wiki.py
 ```
 
 No third-party Python packages are required; the script uses the standard library and the local Git
-executable. It writes `generated/community-and-maintenance.md` and `generated/forum-state.json`.
-Review the generated Markdown before the first publication.
+executable. It reads `generated/community-and-maintenance.md` if present (so state carries over
+between local runs) and overwrites it with the refreshed page. Use `--init` to discard local data
+and restart from the bootstrap defaults. To review a published Wiki page locally, copy
+`Community-and-Maintenance.md` from the Wiki clone to `generated/community-and-maintenance.md`
+before running the script.
 
 ## Workflow behavior
 
-- Runs on pushes to `master` that affect source, config, scripts or the workflow.
-- Runs daily at 03:17 UTC to monitor forum activity.
+- Runs on pushes to `master` that affect source, scripts or the workflow.
+- Runs daily at 03:17 UTC to monitor forum and issue activity.
 - Can be started manually using GitHub Actions → Update community and maintenance Wiki → Run workflow.
 - Publishes only when the Wiki Markdown changes.
-- Serializes runs to avoid concurrent state/Wiki updates.
+- Serializes runs to avoid concurrent Wiki updates.
 
 GitHub scheduled workflows can be delayed during periods of high load and should not be treated as
 real-time alerts.
@@ -111,6 +125,8 @@ real-time alerts.
 
 - The forum monitor reads public Discourse topic JSON; it does not scrape or archive full post bodies.
 - It detects activity through the topic's latest post number and records the latest poster and activity time.
+- GitHub issue statistics are derived from search results (issue authors and comment counts), not
+  from individual comment participants.
 - It does not create GitHub Issues or send notifications.
 - Contributor attribution is based on Git author metadata; PR-level attribution would require a
   GitHub API stage and a policy for squash merges and co-authors.

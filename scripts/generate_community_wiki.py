@@ -1,34 +1,96 @@
 #!/usr/bin/env python3
-"""Generate a pydaikin contributor and Home Assistant forum Wiki page."""
+"""Generate the pydaikin community and maintenance Wiki page.
+
+Configuration and monitoring state are stored in a hidden JSON HTML comment
+inside the generated Wiki page itself, so refreshes never need to modify files
+in the source repository.
+"""
 
 from __future__ import annotations
 
 import argparse
+import copy
 import datetime as dt
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
 from typing import Any
 import urllib.error
+import urllib.parse
 import urllib.request
+
+from community_wiki_defaults import INITIAL_CONFIG
 
 ROOT = Path(__file__).resolve().parents[1]
 UNIT_SEPARATOR = "\x1f"
+SCHEMA_VERSION = 1
+DATA_COMMENT_START = "<!-- pydaikin-wiki-data"
+DATA_COMMENT_END = "-->"
+FORUM_API = "https://community.home-assistant.io"
+GITHUB_API = "https://api.github.com"
+USER_AGENT = "pydaikin-community-monitor/1.0"
 
 
-def load_json(path: Path) -> dict[str, Any]:
-    """Load a JSON document from ``path``."""
-    with path.open(encoding="utf-8") as handle:
-        return json.load(handle)
+def default_wiki_data() -> dict[str, Any]:
+    """Return the bootstrap configuration and empty monitoring state."""
+    return {
+        "schema": SCHEMA_VERSION,
+        "config": copy.deepcopy(INITIAL_CONFIG),
+        "state": {"topics": {}, "issues": {}},
+    }
 
 
-def write_json(path: Path, value: dict[str, Any]) -> None:
-    """Write ``value`` as indented JSON to ``path``."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(
-        json.dumps(value, indent=2, sort_keys=True) + "\n", encoding="utf-8"
-    )
+def parse_wiki_data(text: str) -> dict[str, Any]:
+    """Parse the hidden JSON data comment from an existing Wiki page."""
+    start = text.find(DATA_COMMENT_START)
+    if start == -1:
+        return default_wiki_data()
+    body_start = text.find("\n", start)
+    end = text.find(DATA_COMMENT_END, body_start)
+    if body_start == -1 or end == -1:
+        return default_wiki_data()
+    try:
+        data = json.loads(text[body_start + 1 : end])
+    except json.JSONDecodeError as exc:
+        print(f"WARNING: could not parse Wiki data comment: {exc}", file=sys.stderr)
+        return default_wiki_data()
+    if not isinstance(data, dict):
+        return default_wiki_data()
+    baseline = default_wiki_data()
+    config = dict(baseline["config"])
+    config.update(data.get("config") or {})
+    issues_config = dict(INITIAL_CONFIG.get("issues") or {})
+    issues_config.update(config.get("issues") or {})
+    config["issues"] = issues_config
+    raw_state = data.get("state") or {}
+    return {
+        "schema": SCHEMA_VERSION,
+        "config": config,
+        "state": {
+            "topics": raw_state.get("topics") or {},
+            "issues": raw_state.get("issues") or {},
+        },
+    }
+
+
+def render_hidden_data(data: dict[str, Any]) -> str:
+    """Serialize configuration and state as a hidden JSON HTML comment."""
+    body = json.dumps(data, indent=2, ensure_ascii=False, sort_keys=True)
+    # Prevent JSON text from accidentally closing the HTML comment.
+    body = body.replace("-->", "--\\u003e")
+    return f"{DATA_COMMENT_START}\n{body}\n{DATA_COMMENT_END}\n"
+
+
+def fetch_json(url: str, headers: dict[str, str] | None = None) -> dict[str, Any]:
+    """Fetch a public JSON document over HTTPS."""
+    request_headers = {"User-Agent": USER_AGENT, "Accept": "application/json"}
+    if headers:
+        request_headers.update(headers)
+    request = urllib.request.Request(url, headers=request_headers)
+    with urllib.request.urlopen(request, timeout=30) as response:
+        return json.loads(response.read().decode("utf-8"))
 
 
 def git_authors(file_path: str) -> list[dict[str, str]]:
@@ -130,16 +192,7 @@ def collect_platforms(config: dict[str, Any]) -> list[dict[str, Any]]:
 
 def fetch_topic(topic_id: int) -> dict[str, Any]:
     """Fetch public Discourse topic metadata as JSON."""
-    url = f"https://community.home-assistant.io/t/{topic_id}.json"
-    request = urllib.request.Request(
-        url,
-        headers={
-            "User-Agent": "pydaikin-community-monitor/1.0",
-            "Accept": "application/json",
-        },
-    )
-    with urllib.request.urlopen(request, timeout=30) as response:
-        return json.loads(response.read().decode("utf-8"))
+    return fetch_json(f"{FORUM_API}/t/{topic_id}.json")
 
 
 def topic_participants(data: dict[str, Any]) -> list[dict[str, Any]]:
@@ -226,13 +279,145 @@ def topic_snapshot(
         )
 
 
+def collect_topics(
+    forums_config: dict[str, Any], state: dict[str, Any]
+) -> tuple[list[dict[str, Any]], dict[str, Any], int]:
+    """Fetch topic snapshots and build the updated monitoring state."""
+    topics = []
+    topic_state = dict(state.get("topics", {}))
+    successful = 0
+
+    for forum in forums_config.get("forums", []):
+        snapshot, refreshed = topic_snapshot(forum, state)
+        topics.append(snapshot)
+        if refreshed:
+            successful += 1
+            topic_state[str(forum["topic_id"])] = {
+                key: snapshot.get(key)
+                for key in (
+                    "topic_id",
+                    "name",
+                    "url",
+                    "category",
+                    "platforms",
+                    "participants",
+                    "title",
+                    "posts_count",
+                    "reply_count",
+                    "last_post_number",
+                    "last_posted_at",
+                    "last_poster_username",
+                    "latest_url",
+                )
+            }
+    return topics, topic_state, successful
+
+
+def issue_platforms(title: str, keywords: dict[str, list[str]]) -> list[str]:
+    """Classify an issue title into configured platforms by keyword."""
+    lowered = title.casefold()
+    return [
+        name
+        for name, words in keywords.items()
+        if any(str(word).casefold() in lowered for word in words)
+    ]
+
+
+def issue_snapshot(
+    item: dict[str, Any], keywords: dict[str, list[str]]
+) -> dict[str, Any]:
+    """Build a compact snapshot of a GitHub issue search result."""
+    number = int(item["number"])
+    title = str(item.get("title") or f"#{number}")
+    return {
+        "number": number,
+        "title": title,
+        "url": str(item.get("html_url") or ""),
+        "state": str(item.get("state") or "unknown"),
+        "author": str((item.get("user") or {}).get("login") or ""),
+        "comments": int(item.get("comments") or 0),
+        "created_at": str(item.get("created_at") or ""),
+        "updated_at": str(item.get("updated_at") or ""),
+        "labels": [
+            str(label.get("name"))
+            for label in item.get("labels", [])
+            if isinstance(label, dict) and label.get("name")
+        ],
+        "platforms": issue_platforms(title, keywords),
+    }
+
+
+def fetch_issue_pages(
+    query: str, limit: int, headers: dict[str, str]
+) -> list[dict[str, Any]]:
+    """Fetch up to ``limit`` GitHub issue search results."""
+    collected: dict[int, dict[str, Any]] = {}
+    for page in range(1, 10):
+        remaining = limit - len(collected)
+        if remaining <= 0:
+            break
+        per_page = min(100, remaining)
+        params = urllib.parse.urlencode(
+            {
+                "q": query,
+                "per_page": per_page,
+                "page": page,
+                "sort": "updated",
+                "order": "desc",
+            }
+        )
+        data = fetch_json(f"{GITHUB_API}/search/issues?{params}", headers)
+        items = data.get("items") or []
+        for item in items:
+            collected[int(item["number"])] = item
+        if len(items) < per_page:
+            break
+    return list(collected.values())
+
+
+def fetch_issues(
+    issues_config: dict[str, Any], state: dict[str, Any], token: str | None
+) -> tuple[list[dict[str, Any]], bool]:
+    """Refresh Daikin-labeled issues from the GitHub search API."""
+    query = (
+        f"repo:{issues_config['repository']} "
+        f"label:\"{issues_config['label']}\" is:issue"
+    )
+    limit = int(issues_config.get("max_issues", 250))
+    keywords = issues_config.get("platform_keywords") or {}
+    headers = {
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+    }
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+
+    try:
+        items = fetch_issue_pages(query, limit, headers)
+        issues = [issue_snapshot(item, keywords) for item in items]
+        return sorted(issues, key=lambda item: item["updated_at"], reverse=True), True
+    except (
+        urllib.error.URLError,
+        urllib.error.HTTPError,
+        TimeoutError,
+        json.JSONDecodeError,
+        KeyError,
+        ValueError,
+    ) as exc:
+        print(f"WARNING: could not refresh GitHub issues: {exc}", file=sys.stderr)
+        saved = [
+            issue_snapshot(item, keywords) for item in state.get("issues", {}).values()
+        ]
+        return sorted(saved, key=lambda item: item["updated_at"], reverse=True), False
+
+
 def render_contributors(platforms: list[dict[str, Any]]) -> list[str]:
     """Render the Markdown contributor tables for all platforms."""
     lines = ["## Platform contributors", ""]
     if not platforms:
         lines += [
-            "_No platforms are configured yet. Add platform names and source-file paths to "
-            "`config/platforms.json`._",
+            "_No platforms are configured yet. Add platform names and source-file paths "
+            "to the Wiki front-matter._",
             "",
         ]
         return lines
@@ -269,46 +454,6 @@ def render_contributors(platforms: list[dict[str, Any]]) -> list[str]:
             lines.append(
                 f"| {name} | {contact} | {contributor['commits']} | "
                 f"{contributor['last_contribution'][:10]} |"
-            )
-        lines.append("")
-    return lines
-
-
-def render_forums(topics: list[dict[str, Any]]) -> list[str]:
-    """Render the Markdown activity summary for all forum topics."""
-    lines = ["## Home Assistant Community discussions", ""]
-    lines += [
-        "Topics are monitored through the Home Assistant Community Discourse JSON API. "
-        "The post number and activity details below are refreshed by GitHub Actions.",
-        "",
-    ]
-    if not topics:
-        lines += ["_No forum topics configured._", ""]
-        return lines
-
-    for topic in topics:
-        lines += [f"### [{topic['name']}]({topic['url']})", ""]
-        if topic.get("category"):
-            lines.append(f"**Area:** {topic['category']}  ")
-        if topic.get("status") != "ok":
-            lines.append(f"**Monitoring status:** {topic.get('status', 'unknown')}  ")
-        if topic.get("posts_count") is not None:
-            lines.append(f"**Posts:** {topic['posts_count']}  ")
-        if topic.get("reply_count") is not None:
-            lines.append(f"**Replies:** {topic['reply_count']}  ")
-        if topic.get("last_posted_at"):
-            lines.append(f"**Last activity:** {topic['last_posted_at']}  ")
-        if topic.get("last_poster_username"):
-            lines.append(f"**Latest contributor:** @{topic['last_poster_username']}  ")
-        if topic.get("latest_url"):
-            lines.append(
-                f"**Latest post:** [#{topic.get('last_post_number', '?')}]({topic['latest_url']})  "
-            )
-        new_posts = int(topic.get("new_posts", 0))
-        if new_posts:
-            lines.append(
-                f"**New since previous run:** {new_posts} "
-                f"(latest post #{topic.get('last_post_number')})  "
             )
         lines.append("")
     return lines
@@ -380,51 +525,186 @@ def render_forum_contributors(platforms: list[dict[str, Any]]) -> list[str]:
     return lines
 
 
-def collect_topics(
-    forums_config: dict[str, Any], state: dict[str, Any]
-) -> tuple[list[dict[str, Any]], dict[str, Any], int]:
-    """Fetch topic snapshots and build the updated monitoring state."""
-    topics = []
-    new_state = {"topics": dict(state.get("topics", {}))}
-    successful = 0
+def render_forums(topics: list[dict[str, Any]]) -> list[str]:
+    """Render the Markdown activity summary for all forum topics."""
+    lines = ["## Home Assistant Community discussions", ""]
+    lines += [
+        "Topics are monitored through the Home Assistant Community Discourse JSON API. "
+        "The post number and activity details below are refreshed by GitHub Actions.",
+        "",
+    ]
+    if not topics:
+        lines += ["_No forum topics configured._", ""]
+        return lines
 
-    for forum in forums_config.get("forums", []):
-        snapshot, refreshed = topic_snapshot(forum, state)
-        topics.append(snapshot)
-        if refreshed:
-            successful += 1
-            new_state["topics"][str(forum["topic_id"])] = {
-                key: snapshot.get(key)
-                for key in (
-                    "topic_id",
-                    "name",
-                    "url",
-                    "category",
-                    "platforms",
-                    "participants",
-                    "title",
-                    "posts_count",
-                    "reply_count",
-                    "last_post_number",
-                    "last_posted_at",
-                    "last_poster_username",
-                    "latest_url",
-                )
-            }
-    return topics, new_state, successful
+    for topic in topics:
+        lines += [f"### [{topic['name']}]({topic['url']})", ""]
+        if topic.get("category"):
+            lines.append(f"**Area:** {topic['category']}  ")
+        if topic.get("status") != "ok":
+            lines.append(f"**Monitoring status:** {topic.get('status', 'unknown')}  ")
+        if topic.get("posts_count") is not None:
+            lines.append(f"**Posts:** {topic['posts_count']}  ")
+        if topic.get("reply_count") is not None:
+            lines.append(f"**Replies:** {topic['reply_count']}  ")
+        if topic.get("last_posted_at"):
+            lines.append(f"**Last activity:** {topic['last_posted_at']}  ")
+        if topic.get("last_poster_username"):
+            lines.append(f"**Latest contributor:** @{topic['last_poster_username']}  ")
+        if topic.get("latest_url"):
+            lines.append(
+                f"**Latest post:** [#{topic.get('last_post_number', '?')}]({topic['latest_url']})  "
+            )
+        new_posts = int(topic.get("new_posts", 0))
+        if new_posts:
+            lines.append(
+                f"**New since previous run:** {new_posts} "
+                f"(latest post #{topic.get('last_post_number')})  "
+            )
+        lines.append("")
+    return lines
 
 
-def render_page(platforms: list[dict[str, Any]], topics: list[dict[str, Any]]) -> str:
-    """Render the complete Wiki Markdown document."""
+def render_issue_table(issues: list[dict[str, Any]]) -> list[str]:
+    """Render a compact Markdown table for GitHub issues."""
+    lines = [
+        "| Issue | Platform | Reporter | Comments | Updated |",
+        "|---|---|---|---:|---|",
+    ]
+    for issue in issues:
+        title = str(issue["title"]).replace("|", r"\|")
+        platform = ", ".join(issue.get("platforms") or []) or "General"
+        author = issue.get("author") or ""
+        reporter = f"[@{author}](https://github.com/{author})" if author else "—"
+        lines.append(
+            f"| [#{issue['number']}]({issue['url']}): {title} | {platform} "
+            f"| {reporter} | {issue['comments']} | {str(issue['updated_at'])[:10]} |"
+        )
+    return lines
+
+
+def collect_issue_reporters(
+    issues: list[dict[str, Any]], platform_names: list[str]
+) -> list[dict[str, Any]]:
+    """Aggregate GitHub issue authors and comment counts per platform."""
+    groups: dict[str, dict[str, dict[str, Any]]] = {
+        name: {} for name in [*platform_names, "General"]
+    }
+    for issue in issues:
+        author = issue.get("author") or ""
+        if not author or "[bot]" in author.casefold():
+            continue
+        for name in issue.get("platforms") or ["General"]:
+            user = groups.setdefault(name, {}).setdefault(
+                author,
+                {
+                    "username": author,
+                    "issues": 0,
+                    "comments": 0,
+                    "last_report": "",
+                },
+            )
+            user["issues"] += 1
+            user["comments"] += int(issue.get("comments") or 0)
+            if str(issue.get("updated_at") or "") > user["last_report"]:
+                user["last_report"] = str(issue.get("updated_at") or "")
+
+    output = []
+    for name, users in groups.items():
+        if not users:
+            continue
+        ordered = sorted(
+            users.values(),
+            key=lambda item: (
+                -item["issues"],
+                -item["comments"],
+                item["username"].casefold(),
+            ),
+        )
+        output.append({"name": name, "users": ordered})
+    return output
+
+
+def render_issue_reporters(groups: list[dict[str, Any]]) -> list[str]:
+    """Render per-platform GitHub issue reporter statistics tables."""
+    lines = ["### Issue reporters by platform", ""]
+    if not groups:
+        lines += ["_No GitHub issues found._", ""]
+        return lines
+
+    for group in groups:
+        lines += [
+            f"#### {group['name']}",
+            "",
+            "| GitHub user | Issues | Comments | Last report |",
+            "|---|---:|---:|---|",
+        ]
+        for user in group["users"]:
+            username = user["username"]
+            lines.append(
+                f"| [@{username}](https://github.com/{username}) | {user['issues']} "
+                f"| {user['comments']} | {user['last_report'][:10]} |"
+            )
+        lines.append("")
+    return lines
+
+
+def render_issues(
+    issues: list[dict[str, Any]],
+    issues_config: dict[str, Any],
+    platform_names: list[str],
+    refreshed: bool,
+) -> list[str]:
+    """Render the GitHub issues overview and reporter statistics."""
+    open_issues = [issue for issue in issues if issue["state"] == "open"]
+    closed_issues = [issue for issue in issues if issue["state"] != "open"]
+    open_limit = int(issues_config.get("open_limit", 50))
+    closed_limit = int(issues_config.get("recent_closed_limit", 15))
+    lines = [
+        "## Home Assistant Core Daikin issues",
+        "",
+        f"Tracked by label `{issues_config['label']}` in "
+        f"`{issues_config['repository']}`: {len(issues)} issues "
+        f"({len(open_issues)} open, {len(closed_issues)} closed).",
+        "",
+    ]
+    if not refreshed:
+        lines += ["**Monitoring status:** stale (showing last saved snapshot)", ""]
+    lines += [f"### Open issues ({len(open_issues)})", ""]
+    lines += (
+        render_issue_table(open_issues[:open_limit])
+        if open_issues
+        else ["_No open issues._"]
+    )
+    lines += ["", f"### Recently updated closed issues (latest {closed_limit})", ""]
+    lines += (
+        render_issue_table(closed_issues[:closed_limit])
+        if closed_issues
+        else ["_No closed issues._"]
+    )
+    lines.append("")
+    lines += render_issue_reporters(collect_issue_reporters(issues, platform_names))
+    return lines
+
+
+def render_page(
+    data: dict[str, Any],
+    platforms: list[dict[str, Any]],
+    topics: list[dict[str, Any]],
+    issues: list[dict[str, Any]],
+    issues_refreshed: bool,
+) -> str:
+    """Render the complete Wiki Markdown document with embedded hidden data."""
     now = dt.datetime.now(dt.timezone.utc).replace(microsecond=0).isoformat()
+    config = data["config"]
     lines = [
         "# PyDaikin – Community and Maintenance",
         "",
         f"_Generated: {now}_",
         "",
-        "This page is generated automatically. Contributor statistics are based on "
-        "non-merge Git commits affecting the configured platform files. Forum activity "
-        "is read from the Home Assistant Community Discourse API.",
+        "This page is generated automatically from non-merge Git commits, the Home Assistant "
+        "Community Discourse API and GitHub Issues. Configuration and monitoring state are "
+        "stored in a hidden HTML comment at the top of this page.",
         "",
     ]
     lines.extend(render_contributors(platforms))
@@ -432,32 +712,65 @@ def render_page(platforms: list[dict[str, Any]], topics: list[dict[str, Any]]) -
         render_forum_contributors(collect_forum_contributors(platforms, topics))
     )
     lines.extend(render_forums(topics))
-    return "\n".join(lines).rstrip() + "\n"
+    lines.extend(
+        render_issues(
+            issues,
+            config["issues"],
+            [platform["name"] for platform in config.get("platforms", [])],
+            issues_refreshed,
+        )
+    )
+    return render_hidden_data(data) + "\n" + "\n".join(lines).rstrip() + "\n"
 
 
 def main() -> int:
-    """Generate the community Wiki page and update the forum state file."""
+    """Generate the Wiki page using the Wiki page itself for config and state."""
     parser = argparse.ArgumentParser()
-    parser.add_argument("--platforms", default="config/platforms.json")
-    parser.add_argument("--forums", default="config/forums.json")
-    parser.add_argument("--state", default="generated/forum-state.json")
-    parser.add_argument("--output", default="generated/community-and-maintenance.md")
+    parser.add_argument("--wiki", default="generated/community-and-maintenance.md")
+    parser.add_argument("--output", default=None)
+    parser.add_argument(
+        "--init",
+        action="store_true",
+        help="Ignore existing Wiki data and start from the built-in defaults",
+    )
+    parser.add_argument("--github-token", default=None)
     args = parser.parse_args()
 
-    platforms_config = load_json(ROOT / args.platforms)
-    forums_config = load_json(ROOT / args.forums)
-    state_path = ROOT / args.state
-    state = load_json(state_path) if state_path.exists() else {"topics": {}}
+    wiki_path = ROOT / args.wiki
+    if args.init or not wiki_path.exists():
+        data = default_wiki_data()
+    else:
+        data = parse_wiki_data(wiki_path.read_text(encoding="utf-8"))
 
-    platforms = collect_platforms(platforms_config)
-    topics, new_state, successful = collect_topics(forums_config, state)
-    output_path = ROOT / args.output
+    config = data["config"]
+    state = data["state"]
+    token = (
+        args.github_token
+        or os.environ.get("GITHUB_TOKEN")
+        or os.environ.get("GH_TOKEN")
+    )
+
+    platforms = collect_platforms(config)
+    topics, topic_state, successful = collect_topics(config, state)
+    issues, issues_refreshed = fetch_issues(config["issues"], state, token)
+    data["state"] = {
+        "topics": topic_state,
+        "issues": {str(issue["number"]): issue for issue in issues},
+    }
+
+    output_path = ROOT / (args.output or args.wiki)
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    output_path.write_text(render_page(platforms, topics), encoding="utf-8")
-    write_json(state_path, new_state)
+    output_path.write_text(
+        render_page(data, platforms, topics, issues, issues_refreshed),
+        encoding="utf-8",
+    )
 
-    print(f"Generated {output_path.relative_to(ROOT)}")
+    print(f"Generated {output_path}")
     print(f"Refreshed {successful}/{len(topics)} forum topics")
+    print(
+        f"Tracked {len(issues)} GitHub issues"
+        + ("" if issues_refreshed else " (stale)")
+    )
     return 0
 
 
