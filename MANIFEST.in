@@ -1,0 +1,5 @@
+prune config
+prune generated
+prune scripts
+prune pydaikin-community-pipeline
+exclude *.zip
