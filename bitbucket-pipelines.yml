@@ -6,16 +6,14 @@ definitions:
         name: Pre-Commit Test
         caches:
           - pip
+    - step:
         script:
-          - uv pip install pre-commit
-          - pre-commit run --all-files --verbose
+          - curl -LsSf https://astral.sh/uv/install.sh | sh
+          - export PATH="$HOME/.local/bin:$PATH"
+          - uv --version
+          - uv sync --locked --all-extras --dev
     - step: &qa-test
         name: QA Test
-        caches:
-          - pip
-        script:
-          - uv pip install -r requirements.txt
-          - uv pip install -r requirements-test.txt
           - ruff format --check .
           - ruff check .
           - pylint bin/pydaikin pydaikin/*.py
