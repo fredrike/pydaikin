@@ -17,7 +17,12 @@ classifiers = [
   "Topic :: Software Development :: Libraries :: Application Frameworks",
   "Topic :: Home Automation",
 ]
-dependencies = ['psutil', 'aiohttp', 'urllib3', 'tenacity']
+dependencies = [
+    "psutil",
+    "aiohttp",
+    "urllib3",
+    "tenacity",
+]
 requires-python = ">= 3.12"
 readme = "README.md"
 maintainers = [
@@ -76,3 +81,12 @@ tag = true
 
 [[tool.bumpversion.files]]
 filename = "pyproject.toml"
+
+[dependency-groups]
+dev = [
+    "aresponses==3.0.0",
+    "freezegun==1.5.1",
+    "pytest==8.3.2",
+    "pytest-asyncio==0.24.0",
+    "pytest-cov==5.0.0",
+]
