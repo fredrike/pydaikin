@@ -11,6 +11,5 @@ venv/
 .venv/
 .coverage
 .vscode
-.python-version
 .DS_Store
 /generated/community-and-maintenance.md
