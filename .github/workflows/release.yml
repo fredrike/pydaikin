@@ -60,10 +60,10 @@ jobs:
         python-version-file: 'pyproject.toml' # Read python version from a file pyproject.toml
     - name: Install dependencies
       run: |
-        pip install build --user
+        uv pip install build --user
     - name: Build a binary wheel and a source tarball
       run: |
-        python3 -m build
+        uv build
     - name: Store the distribution packages
       uses: actions/upload-artifact@v7
       with:

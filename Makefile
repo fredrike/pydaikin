@@ -28,12 +28,12 @@ clean:
 	rm -rf pytype_output
 
 pypireg:
-	python setup.py register -r pypi
+	uv pip install --upgrade twine
 
 pypi:
 	rm -f dist/*.tar.gz
-	python3 setup.py sdist
-	twine upload dist/*.tar.gz
+	uv build --sdist
+	uv publish
 
 release:
 	git diff-index --quiet HEAD -- && make check && bumpversion $(version) && git push --tags && git push && make pypi

@@ -19,7 +19,7 @@ jobs:
           python-version: "3.12"
       
       - name: Install ruff
-        run: pip install ruff
+        run: uv pip install ruff
       
       - name: Get changed Python files
         id: changed-files

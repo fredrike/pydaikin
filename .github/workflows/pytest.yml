@@ -26,7 +26,7 @@ jobs:
           cache-dependency-path: |
             **/pyproject.toml
             **/requirements*.txt
-      - run: pip install -e . -r requirements-test.txt
+      - run: uv pip install -e . -r requirements-test.txt
 
       - uses: actions/cache@v6
         with:
@@ -39,8 +39,8 @@ jobs:
 
       - name: Install pre-commit
         run: |
-          pip install --upgrade pip
-          pip install pre-commit
+          uv pip install --upgrade pip
+          uv pip install pre-commit
           pre-commit install
 
       - name: Run pre-commit hooks

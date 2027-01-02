@@ -7,15 +7,15 @@ definitions:
         caches:
           - pip
         script:
-          - pip install pre-commit
+          - uv pip install pre-commit
           - pre-commit run --all-files --verbose
     - step: &qa-test
         name: QA Test
         caches:
           - pip
         script:
-          - pip install -r requirements.txt
-          - pip install -r requirements-test.txt
+          - uv pip install -r requirements.txt
+          - uv pip install -r requirements-test.txt
           - ruff format --check .
           - ruff check .
           - pylint bin/pydaikin pydaikin/*.py
