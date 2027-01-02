@@ -1,0 +1,95 @@
+{
+  "topics": {
+    "1023772": {
+      "category": "Third party integrations",
+      "last_post_number": 5,
+      "last_posted_at": "2026-09-04T16:39:23.189Z",
+      "last_poster_username": "",
+      "latest_url": "https://community.home-assistant.io/t/2026-9-version-and-daikin-integration-issue/1023772/5",
+      "name": "2026.9 version and daikin integration issue",
+      "posts_count": 5,
+      "reply_count": 1,
+      "title": "2026.9 version and daikin integration issue",
+      "topic_id": 1023772,
+      "url": "https://community.home-assistant.io/t/2026-9-version-and-daikin-integration-issue/1023772"
+    },
+    "102622": {
+      "category": "Third party integrations",
+      "last_post_number": 241,
+      "last_posted_at": "2024-08-16T07:46:59.391Z",
+      "last_poster_username": "",
+      "latest_url": "https://community.home-assistant.io/t/support-for-daikin-airbase-units/102622/241",
+      "name": "Support for Daikin AirBase units",
+      "posts_count": 238,
+      "reply_count": 169,
+      "title": "Support for Daikin AirBase units",
+      "topic_id": 102622,
+      "url": "https://community.home-assistant.io/t/support-for-daikin-airbase-units/102622"
+    },
+    "270936": {
+      "category": "Third party integrations",
+      "last_post_number": 424,
+      "last_posted_at": "2026-01-27T00:34:14.841Z",
+      "last_poster_username": "",
+      "latest_url": "https://community.home-assistant.io/t/daikin-ac-integration-brp069c4x/270936/424",
+      "name": "Daikin AC Integration BRP069C4x",
+      "posts_count": 415,
+      "reply_count": 277,
+      "title": "Daikin AC Integration BRP069C4x",
+      "topic_id": 270936,
+      "url": "https://community.home-assistant.io/t/daikin-ac-integration-brp069c4x/270936"
+    },
+    "584104": {
+      "category": "Development",
+      "last_post_number": 81,
+      "last_posted_at": "2023-07-23T10:52:31.408Z",
+      "last_poster_username": "",
+      "latest_url": "https://community.home-assistant.io/t/daikin-airbase-testing-new-version-of-pydaikin/584104/81",
+      "name": "Daikin airbase - testing new version of pydaikin",
+      "posts_count": 80,
+      "reply_count": 40,
+      "title": "Daikin airbase - testing new version of pydaikin",
+      "topic_id": 584104,
+      "url": "https://community.home-assistant.io/t/daikin-airbase-testing-new-version-of-pydaikin/584104"
+    },
+    "606408": {
+      "category": "Hardware",
+      "last_post_number": 50,
+      "last_posted_at": "2024-11-18T12:54:52.850Z",
+      "last_poster_username": "",
+      "latest_url": "https://community.home-assistant.io/t/daikin-app-controller-firmware-update-from-1-19-0-to-2-8-0-now-it-is-broken/606408/50",
+      "name": "Daikin app controller firmware update from 1.19.0 to 2.8.0, now it is broken!",
+      "posts_count": 50,
+      "reply_count": 27,
+      "title": "Daikin app controller firmware update from 1.19.0 to 2.8.0, now it is broken!",
+      "topic_id": 606408,
+      "url": "https://community.home-assistant.io/t/daikin-app-controller-firmware-update-from-1-19-0-to-2-8-0-now-it-is-broken/606408"
+    },
+    "607121": {
+      "category": "Third party integrations",
+      "last_post_number": 9,
+      "last_posted_at": "2025-04-13T08:28:26.297Z",
+      "last_poster_username": "",
+      "latest_url": "https://community.home-assistant.io/t/daikin-brp084c44-wifi-controller-what-do-we-know-about-integration/607121/9",
+      "name": "Daikin BRP084C44 Wifi Controller - what do we know about integration?",
+      "posts_count": 9,
+      "reply_count": 3,
+      "title": "Daikin BRP084C44 Wifi Controller - what do we know about integration?",
+      "topic_id": 607121,
+      "url": "https://community.home-assistant.io/t/daikin-brp084c44-wifi-controller-what-do-we-know-about-integration/607121"
+    },
+    "945782": {
+      "category": "Third party integrations",
+      "last_post_number": 27,
+      "last_posted_at": "2026-08-06T19:36:34.436Z",
+      "last_poster_username": "",
+      "latest_url": "https://community.home-assistant.io/t/daikin-brp069c4x-wifi-adapter-and-local-api/945782/27",
+      "name": "Daikin BRP069C4x wifi adapter and local api",
+      "posts_count": 26,
+      "reply_count": 7,
+      "title": "Daikin BRP069C4x wifi adapter and local api",
+      "topic_id": 945782,
+      "url": "https://community.home-assistant.io/t/daikin-brp069c4x-wifi-adapter-and-local-api/945782"
+    }
+  }
+}

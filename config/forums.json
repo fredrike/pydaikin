@@ -1,0 +1,53 @@
+{
+  "forums": [
+    {
+      "name": "Daikin BRP069C4x wifi adapter and local api",
+      "topic_id": 945782,
+      "url": "https://community.home-assistant.io/t/daikin-brp069c4x-wifi-adapter-and-local-api/945782",
+      "start_post": 27,
+      "category": "Third party integrations"
+    },
+    {
+      "name": "Daikin AC Integration BRP069C4x",
+      "topic_id": 270936,
+      "url": "https://community.home-assistant.io/t/daikin-ac-integration-brp069c4x/270936",
+      "start_post": 424,
+      "category": "Third party integrations"
+    },
+    {
+      "name": "Daikin BRP084C44 Wifi Controller - what do we know about integration?",
+      "topic_id": 607121,
+      "url": "https://community.home-assistant.io/t/daikin-brp084c44-wifi-controller-what-do-we-know-about-integration/607121",
+      "start_post": 9,
+      "category": "Third party integrations"
+    },
+    {
+      "name": "2026.9 version and daikin integration issue",
+      "topic_id": 1023772,
+      "url": "https://community.home-assistant.io/t/2026-9-version-and-daikin-integration-issue/1023772",
+      "start_post": 5,
+      "category": "Third party integrations"
+    },
+    {
+      "name": "Daikin airbase - testing new version of pydaikin",
+      "topic_id": 584104,
+      "url": "https://community.home-assistant.io/t/daikin-airbase-testing-new-version-of-pydaikin/584104",
+      "start_post": 81,
+      "category": "Development"
+    },
+    {
+      "name": "Daikin app controller firmware update from 1.19.0 to 2.8.0, now it is broken!",
+      "topic_id": 606408,
+      "url": "https://community.home-assistant.io/t/daikin-app-controller-firmware-update-from-1-19-0-to-2-8-0-now-it-is-broken/606408",
+      "start_post": 50,
+      "category": "Hardware"
+    },
+    {
+      "name": "Support for Daikin AirBase units",
+      "topic_id": 102622,
+      "url": "https://community.home-assistant.io/t/support-for-daikin-airbase-units/102622",
+      "start_post": 241,
+      "category": "Third party integrations"
+    }
+  ]
+}

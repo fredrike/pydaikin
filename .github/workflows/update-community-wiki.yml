@@ -1,0 +1,79 @@
+name: Update community and maintenance Wiki
+
+on:
+  push:
+    branches:
+      - master
+    paths:
+      - "pydaikin/**"
+      - "config/**"
+      - "scripts/**"
+      - ".github/workflows/update-community-wiki.yml"
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: community-wiki
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Generate contributor and forum report
+        run: python scripts/generate_community_wiki.py
+
+      - name: Commit monitoring state
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add generated/forum-state.json
+          if ! git diff --cached --quiet; then
+            git commit -m "Update forum monitoring state"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          fi
+
+      - name: Publish Wiki page
+        env:
+          WIKI_TOKEN: ${{ secrets.WIKI_TOKEN }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+
+          if [ -z "${WIKI_TOKEN}" ]; then
+            echo "::error::Set the WIKI_TOKEN repository secret to a token with Wiki write access."
+            exit 1
+          fi
+
+          git clone \
+            "https://x-access-token:${WIKI_TOKEN}@github.com/${REPOSITORY}.wiki.git" \
+            wiki
+
+          cp generated/community-and-maintenance.md \
+            wiki/Community-and-Maintenance.md
+
+          cd wiki
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Community-and-Maintenance.md
+
+          if ! git diff --cached --quiet; then
+            git commit -m "Update community and maintenance overview"
+            git push
+          else
+            echo "Wiki is already up to date."
+          fi

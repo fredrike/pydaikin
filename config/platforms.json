@@ -1,0 +1,47 @@
+{
+  "github_users": {},
+  "platforms": [
+    {
+      "name": "BRP069 / BRP072A",
+      "files": [
+        "pydaikin/daikin_brp069.py"
+      ]
+    },
+    {
+      "name": "AirBase (BRP15B61)",
+      "files": [
+        "pydaikin/daikin_airbase.py"
+      ]
+    },
+    {
+      "name": "BRP072B/C",
+      "files": [
+        "pydaikin/daikin_brp072c.py"
+      ]
+    },
+    {
+      "name": "BRP084 (firmware 2.8.0)",
+      "files": [
+        "pydaikin/daikin_brp084.py"
+      ]
+    },
+    {
+      "name": "SKYFi",
+      "files": [
+        "pydaikin/daikin_skyfi.py"
+      ]
+    },
+    {
+      "name": "Core, discovery and factory",
+      "files": [
+        "pydaikin/daikin_base.py",
+        "pydaikin/discovery.py",
+        "pydaikin/factory.py",
+        "pydaikin/power.py",
+        "pydaikin/response.py",
+        "pydaikin/values.py",
+        "pydaikin/exceptions.py"
+      ]
+    }
+  ]
+}
